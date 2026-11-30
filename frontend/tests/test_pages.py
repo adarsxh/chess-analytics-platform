@@ -44,7 +44,7 @@ ANALYSIS = {
             "color": "white",
             "san": "e4",
             "uci": "e2e4",
-            "label": "best",
+            "label": "great",
             "win_loss": "0.00",
         },
         {
@@ -156,7 +156,11 @@ def test_game_page_shows_the_analysis(api: FakeApi) -> None:
         "White accuracy": "91.2 %", "Black accuracy": "40.5 %",
     }  # fmt: skip
     assert len(app.get("vega_lite_chart")) == 1
-    assert app.dataframe[0].value["san"].tolist() == ["e4★", "f6??"]
+    assert app.dataframe[0].value["san"].tolist() == ["e4!!", "f6??"]
+    from dashboard.game_page import MARK_COLORS, MARKED
+
+    assert MARKED == ["great", "inaccuracy", "mistake", "blunder"]  # marked on the chart
+    assert MARK_COLORS.to_dict()["range"][0] == "#1d6436"  # Great: the darkest green
 
 
 def test_game_page_without_a_game(api: FakeApi) -> None:

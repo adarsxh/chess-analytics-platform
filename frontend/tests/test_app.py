@@ -16,7 +16,12 @@ from dashboard.api import NotFound
 
 APP = str(Path(__file__).resolve().parents[1] / "app.py")
 # The good-move rates of a bucket (fake: the same everywhere); none for a bucket without moves.
-GOOD = {"best_per_100": "30.0", "excellent_per_100": "30.0", "good_per_100": "26.0"}
+GOOD = {
+    "great_per_100": "0.0",
+    "best_per_100": "30.0",
+    "excellent_per_100": "30.0",
+    "good_per_100": "26.0",
+}
 NO_GOOD = dict.fromkeys(GOOD)
 RECORD = {"games": 2, "wins": 1, "draws": 0, "losses": 1, "score_percent": "50.0"}
 STATS = {
@@ -43,7 +48,8 @@ STATS = {
     ],
     "weaknesses": {
         "by_phase": [
-            {"phase": "opening", "moves": 10, "accuracy": "90.1", "best_per_100": "40.0",
+            {"phase": "opening", "moves": 10, "accuracy": "90.1", "great_per_100": "10.0",
+             "best_per_100": "30.0",
              "excellent_per_100": "30.0", "good_per_100": "20.0", "inaccuracies_per_100": "10.0",
              "mistakes_per_100": "0.0", "blunders_per_100": "0.0"},
             {"phase": "middlegame", "moves": 15, "accuracy": "70.2", **GOOD,
@@ -354,7 +360,8 @@ def test_country_chart_has_a_reference_line_and_most_played_on_top() -> None:
 
 def test_analyse_all_starts_shows_progress_and_stops(fake_api: FakeApi) -> None:
     app = run("me", page=accuracy_script)
-    assert app.get("progress")[0].proto.text == "1 of 2 games analysed (50%)"
+    progress = app.get("progress")[0].proto.text
+    assert progress == "1 of 2 games analysed with the current engine settings (50%)"
     start = next(b for b in app.button if b.label.startswith("Analyse all"))
     assert start.label == "Analyse all 1 remaining games"
 
@@ -374,7 +381,9 @@ def test_analyse_all_starts_shows_progress_and_stops(fake_api: FakeApi) -> None:
 def test_nothing_left_to_analyse(fake_api: FakeApi) -> None:
     fake_api.progress = {**IDLE, "analysed_games": 2}
     app = run("me", page=accuracy_script)
-    assert "Every game is analysed." in [c.value for c in app.caption]
+    assert "Every game is analysed with the current engine settings." in [
+        c.value for c in app.caption
+    ]
     assert len(app.button) == 0
 
 
@@ -402,12 +411,12 @@ def test_label_mix_charts_keep_every_bucket_and_label_in_order() -> None:
 
     rows = STATS["weaknesses"]["by_phase"]
     frame = label_mix_frame(rows, "phase")
-    assert len(frame) == 18  # 3 phases x 6 labels, the empty endgame included as 0
+    assert len(frame) == 21  # 3 phases x 7 labels, the empty endgame included as 0
     opening = frame[frame["phase"] == "opening"]
     assert opening["label"].tolist() == [
-        "Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder",
+        "Great", "Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder",
     ]  # fmt: skip
-    assert opening["per_100"].tolist() == [40, 30, 20, 10, 0, 0]
+    assert opening["per_100"].tolist() == [10, 30, 30, 20, 10, 0, 0]
     endgame = frame[frame["phase"] == "endgame"]
     assert set(endgame["per_100"]) == {0} and set(endgame["moves"]) == {0}
 
@@ -415,7 +424,9 @@ def test_label_mix_charts_keep_every_bucket_and_label_in_order() -> None:
     assert spec["encoding"]["y"]["sort"] == ["opening", "middlegame", "endgame"]
     assert spec["encoding"]["x"]["scale"]["domain"] == [0, 100]
     color = spec["encoding"]["color"]
-    assert color["sort"] == ["Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder"]
+    assert color["sort"] == [
+        "Great", "Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder",
+    ]  # fmt: skip
     assert color["scale"]["range"] == list(LABEL_COLORS.values())  # best green … blunder red
     assert spec["encoding"]["order"]["field"] == "rank"  # stacked best first
     assert spec["height"] == {"step": 36}  # a fixed total height collapses in Streamlit

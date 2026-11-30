@@ -78,6 +78,7 @@ THINK_TIMES = {"under_2s": "< 2 s", "2_to_5s": "2–5 s", "5_to_15s": "5–15 s"
 
 # Every label of a non-forced move, best to worst, as the API names them, and for display.
 MOVE_KINDS = {
+    "great": "Great",  # needs the engine's second-best line (ADR-034)
     "best": "Best",
     "excellent": "Excellent",
     "good": "Good",
@@ -92,7 +93,8 @@ def label_mix_frame(rows: list[dict[str, Any]], key: str) -> pd.DataFrame:
     stacked bar. Buckets without moves are kept (shares 0) so every chart shows them all."""
     records = [
         {key: row[key], "label": label, "rank": rank,
-         "per_100": float(row[f"{kind}_per_100"] or 0), "moves": row["moves"],
+         # .get: an API from before a label existed (e.g. great) simply has none of it
+         "per_100": float(row.get(f"{kind}_per_100") or 0), "moves": row["moves"],
          "accuracy": float(row["accuracy"]) if row["accuracy"] is not None else None}
         for row in rows
         for rank, (kind, label) in enumerate(MOVE_KINDS.items())
@@ -132,7 +134,7 @@ def countries_frame(rows: list[dict[str, Any]], *, min_games: int) -> pd.DataFra
 
 
 EVAL_CLAMP = 10  # pawns; beyond this the game is decided and the chart would flatten
-LABEL_SYMBOLS = {"blunder": "??", "mistake": "?", "inaccuracy": "?!", "best": "★",
+LABEL_SYMBOLS = {"blunder": "??", "mistake": "?", "inaccuracy": "?!", "great": "!!", "best": "★",
                  "excellent": "!", "good": "", "forced": "□"}  # fmt: skip
 
 

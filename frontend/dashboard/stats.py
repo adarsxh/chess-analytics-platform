@@ -15,11 +15,13 @@ from dashboard.api import ApiError, NotFound
 from dashboard.tables import ERROR_KINDS, MOVE_KINDS, OUTCOMES, label_mix_frame
 
 OUTCOME_COLORS = alt.Scale(domain=OUTCOMES, range=["#4c9a5b", "#9e9e9e", "#c4524a"])
-# Move labels are an ordered scale, so a diverging palette: one green ramp for good moves,
+# Move labels are an ordered scale, so a diverging palette: one green ramp for good moves
+# (great, best, excellent),
 # a neutral gray for "good", one red ramp for errors (light to dark = worse). Each ramp
 # checked for monotone lightness, visible steps and contrast in light and dark themes.
-LABEL_COLORS = {"best": "#2e7d4a", "excellent": "#7fbf8e", "good": "#9e9e9e",
-                "inaccuracy": "#e8a598", "mistake": "#d0614f", "blunder": "#a8322a"}  # fmt: skip
+LABEL_COLORS = {"great": "#1d6436", "best": "#3a9455", "excellent": "#7fbf8e",
+                "good": "#9e9e9e", "inaccuracy": "#e8a598", "mistake": "#d0614f",
+                "blunder": "#a8322a"}  # fmt: skip
 ERROR_COLORS = alt.Scale(
     domain=ERROR_KINDS, range=[LABEL_COLORS[k] for k in ("inaccuracy", "mistake", "blunder")]
 )
