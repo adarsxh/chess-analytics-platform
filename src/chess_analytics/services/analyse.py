@@ -180,7 +180,7 @@ def queue_latest_for_analysis(
 @dataclass(frozen=True, slots=True)
 class AnalysisProgress:
     total_games: int
-    analysed_games: int  # fresh analysis by any config: what the stats count
+    analysed_games: int  # fresh analysis with the current engine settings (ADR-034)
     queued: int  # analyse_game jobs waiting, of any priority
     running: int  # analyse_game jobs being analysed now
     expanding: bool  # an "Analyse all" request that no worker has expanded yet
@@ -256,9 +256,12 @@ def analysis_progress(
     game_ids = repo.player_game_ids(player_id)
     active = jobs.count_active([_analyse_key(game_id) for game_id in game_ids])
     expanding = sum(jobs.count_active([_analyse_all_key(platform, username)]).values()) > 0
+    config_id = repo.current_config_id()
     return AnalysisProgress(
         total_games=len(game_ids),
-        analysed_games=repo.count_fresh_analysed(player_id),
+        analysed_games=0
+        if config_id is None
+        else repo.count_fresh_analysed(player_id, config_id=config_id),
         queued=active["queued"],
         running=active["running"],
         expanding=expanding,

@@ -96,14 +96,14 @@ def test_a_new_classifier_relabels_without_the_engine(
     session_factory, game_id: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = analyse_game(game_id, engine=FakeEngine(), session_factory=session_factory)
-    monkeypatch.setattr(classifier, "CLASSIFIER_VERSION", 2)
+    monkeypatch.setattr(classifier, "CLASSIFIER_VERSION", classifier.CLASSIFIER_VERSION + 1)
     engine = FakeEngine()
 
     second = analyse_game(game_id, engine=engine, session_factory=session_factory)
 
     assert second.outcome == Outcome.RECLASSIFIED and engine.analysed == []
     by_version = MoveClassification.game_analysis_id == first.analysis_id
-    assert count(session_factory, MoveClassification, by_version) == 8  # v1 kept, v2 added
+    assert count(session_factory, MoveClassification, by_version) == 8  # old kept, new added
 
 
 def test_new_engine_settings_add_an_analysis_and_keep_the_old_one(

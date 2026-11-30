@@ -161,3 +161,65 @@ def test_the_label_is_derived_from_the_stored_rounded_loss() -> None:
 def test_one_evaluation_per_position_is_required() -> None:
     with pytest.raises(ValueError, match="one evaluation per position"):
         classify_moves(START, ["e2e4", "e7e5"], [ev(cp=0), ev(cp=0)])
+
+
+# --------------------------------------------------------------- great moves ---
+
+
+def with_second(best: EngineResult, cp: int | None = None, mate: int | None = None):
+    """`best` plus a second-best line scored cp / mate (White's view), as MultiPV 2 gives."""
+    from dataclasses import replace
+
+    return replace(best, second=ev(cp=cp, mate=mate, best="d2d4"))
+
+
+def cp_for_white_win(percent: float) -> int:
+    """The smallest centipawn score whose win % for White is at least `percent`."""
+    cp = -1000
+    while white_win_percent(Score(cp=cp), white_to_move=True) < percent:
+        cp += 1
+    return cp
+
+
+def test_the_only_good_move_is_great() -> None:
+    # Best keeps 50 %; the second-best line drops White to ≈25 %: every other move a mistake.
+    before = with_second(ev(cp=0, best="e2e4"), cp=-300)
+    verdict = only(classify_moves(START, ["e2e4"], [before, ev(cp=0)]))
+    assert (verdict.label, verdict.win_loss) == (Label.GREAT, Decimal("0.00"))
+
+
+def test_great_needs_a_gap_of_at_least_20_percent() -> None:
+    # From 50 %: a second line 1 cp either side of 30 % win for White, i.e. a gap just
+    # under 20 (still Best) or just over it (Great).
+    at_30 = cp_for_white_win(30.0)
+    just_under = with_second(ev(cp=0, best="e2e4"), cp=at_30 + 1)
+    just_over = with_second(ev(cp=0, best="e2e4"), cp=at_30 - 1)
+    assert only(classify_moves(START, ["e2e4"], [just_under, ev(cp=0)])).label == Label.BEST
+    assert only(classify_moves(START, ["e2e4"], [just_over, ev(cp=0)])).label == Label.GREAT
+
+
+def test_great_is_judged_from_the_movers_point_of_view() -> None:
+    # Black to move after 1.e4: best keeps 0; the second line gives White +300 → Black ≈25 %.
+    black_only = with_second(ev(cp=0, best="e7e5"), cp=300)
+    black_fine = with_second(ev(cp=0, best="e7e5"), cp=-300)  # second line good for Black too
+    for before, label in ((black_only, Label.GREAT), (black_fine, Label.BEST)):
+        verdicts = classify_moves(START, ["e2e4", "e7e5"], [ev(cp=0), before, ev(cp=0)])
+        assert verdicts[1].label == label
+
+
+def test_without_a_second_line_or_a_best_move_there_is_no_great() -> None:
+    assert only(classify_moves(START, ["e2e4"], [ev(cp=0, best="e2e4"), ev(cp=0)])).label == (
+        Label.BEST
+    )  # MultiPV 1: nothing to compare with
+    missed = with_second(ev(cp=0, best="d2d4"), cp=-300)  # the only good move wasn't played
+    assert only(classify_moves(START, ["e2e4"], [missed, ev(cp=-300)])).label == Label.MISTAKE
+    # A forced move stays forced, even though its "second line" would not exist anyway.
+    forced = with_second(ev(cp=0, best="a1b2"), cp=-900)
+    assert only(classify_moves(ONLY_ONE_MOVE, ["a1b2"], [forced, ev(cp=0)])).label == (Label.FORCED)
+
+
+def test_missing_a_forced_mate_line_still_counts_as_great_when_found() -> None:
+    # White mates in 1 (100 %); the second line only keeps +200 (≈68 %): gap ≈32 → Great.
+    before = with_second(ev(mate=1, best="f3f7"), cp=200)
+    verdict = only(classify_moves(WHITE_MATES_IN_ONE, ["f3f7"], [before, ev(mate=0, best=None)]))
+    assert verdict.label == Label.GREAT

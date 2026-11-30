@@ -371,6 +371,7 @@ bucketed AS (
 )
 SELECT GROUPING(phase) = 1 AS by_position, coalesce(phase, position) AS bucket,
        count(*) AS moves,
+       count(*) FILTER (WHERE label = 'great') AS great,
        count(*) FILTER (WHERE label = 'best') AS best,
        count(*) FILTER (WHERE label = 'excellent') AS excellent,
        count(*) FILTER (WHERE label = 'good') AS good,
@@ -502,6 +503,7 @@ bucketed AS (
 SELECT GROUPING(clock) = 0 AS by_clock, GROUPING(think_time) = 0 AS by_think_time,
        coalesce(clock, think_time) AS bucket,
        count(*) AS moves, count(DISTINCT game_id) AS games,
+       count(*) FILTER (WHERE label = 'great') AS great,
        count(*) FILTER (WHERE label = 'best') AS best,
        count(*) FILTER (WHERE label = 'excellent') AS excellent,
        count(*) FILTER (WHERE label = 'good') AS good,
@@ -630,6 +632,7 @@ class _Record:
 # Every non-forced label, best to worst: a bucket's rates add up to 100 (before rounding).
 # (API name, stored label)
 MOVE_KINDS = (
+    ("great", "great"),  # classifier v2 with MultiPV 2 only (ADR-034)
     ("best", "best"),
     ("excellent", "excellent"),
     ("good", "good"),

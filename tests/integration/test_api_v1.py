@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from chess_analytics.analytics.accuracy import game_accuracy
 from chess_analytics.api.app import create_app
 from chess_analytics.api.dependencies import get_session_factory
+from chess_analytics.classification.moves import CLASSIFIER_VERSION
 from chess_analytics.domain.game import (
     Color,
     GameResult,
@@ -287,7 +288,7 @@ def test_analysis_with_evaluations_and_labels(client: TestClient, session_factor
     body = client.get(f"/api/v1/games/{game_id}/analysis").json()
 
     assert (body["status"], body["fresh"], body["error"], body["classifier_version"]) == (
-        "succeeded", True, None, 1,
+        "succeeded", True, None, CLASSIFIER_VERSION,
     )  # fmt: skip
     assert (body["engine"]["name"], body["engine"]["nodes_per_position"]) == ("fake", 1000)
     assert [p["ply"] for p in body["positions"]] == [0, 1, 2, 3, 4]

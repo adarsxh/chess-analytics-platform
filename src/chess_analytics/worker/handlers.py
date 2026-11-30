@@ -29,6 +29,7 @@ from chess_analytics.services.analyse import (
 )
 from chess_analytics.services.enrich import ENRICH_JOB_TYPE, enrich_opponents, queue_enrichment
 from chess_analytics.services.sync import SYNC_JOB_TYPE, SyncSummary, sync_player
+from chess_analytics.storage.repositories.analysis import AnalysisRepository
 
 log = structlog.get_logger(__name__)
 
@@ -194,6 +195,23 @@ def after_sync(
                         engines=engines)  # fmt: skip
     queue_enrichment(session_factory, platform=summary.platform, username=summary.username,
                      continuation=False)  # fmt: skip
+
+
+def register_engine_config(engines: EngineHolder, session_factory: sessionmaker[Session]) -> None:
+    """Record this worker's engine config at startup. It becomes the newest config, so
+    "Analyse all" counts progress against it at once, before the first game is analysed
+    with it (e.g. right after the settings changed, ADR-034)."""
+    try:
+        engine = engines.get()
+    except EngineError:
+        engines.discard()
+        log.warning("engine_config_not_registered", exc_info=True)
+        return
+    with session_factory.begin() as session:
+        repo = AnalysisRepository(session)
+        config_id = repo.get_or_create_config(engine.identity, engine.settings).id
+    log.info("engine_config_registered", config_id=config_id,
+             nodes=engine.settings.nodes_per_position, multipv=engine.settings.multipv)  # fmt: skip
 
 
 def build_handlers(

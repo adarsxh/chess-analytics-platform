@@ -57,12 +57,15 @@ class Settings(BaseSettings):
     worker_poll_interval_seconds: float = Field(default=2.0, gt=0)
     worker_lease_seconds: int = Field(default=60, ge=10)
 
-    # Stockfish (ADR-004). Changing nodes or hash creates a new analysis config, so results
-    # from different settings are never mixed. Threads is fixed at 1 for reproducibility.
-    # 300k nodes ≈ depth 18, ≈ 0.6 s per position on an Apple M-series core.
+    # Stockfish (ADR-004, ADR-034). Changing nodes, hash or MultiPV creates a new analysis
+    # config, so results from different settings are never mixed. Threads is fixed at 1
+    # for reproducibility. MultiPV 2 (the second-best line, for "Great" moves) splits the
+    # search between two lines: 600k nodes keeps depth ≈ 18.7 (300k with one line gave
+    # 18.6), ≈ 1.2 s per position on an Apple M-series core.
     engine_path: str = "stockfish"  # a command on PATH, or an absolute path
-    engine_nodes_per_position: int = Field(default=300_000, gt=0)
+    engine_nodes_per_position: int = Field(default=600_000, gt=0)
     engine_hash_mb: int = Field(default=64, ge=1)
+    engine_multipv: int = Field(default=2, ge=1, le=2)
     # After each successful sync, the worker queues analysis of the player's N newest games
     # that aren't analysed yet, as background work (ADR-004). 0 turns this off.
     auto_analyse_latest_n: int = Field(default=20, ge=0)

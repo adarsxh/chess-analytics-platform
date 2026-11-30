@@ -112,8 +112,8 @@ RAPID_LABELS = [("forced", "0"), ("best", "0"), ("excellent", "1"), ("good", "3"
 # (17.5 + 5 − 2): not trouble; exactly 5 s of thought is "5 to 15 s". Ply 4: 17.8 s
 # before (17.5 + 2.3 − 2): trouble, though forgetting the increment would make it 19.8 s.
 BLITZ = [(178_000, 4_000), (17_500, 5_000), (170_000, 9_000), (17_500, 2_300)]
-BLITZ_LABELS = [("best", "0"), ("good", "4"), ("best", "0"), ("best", "0")]
-# My moves cover every label: excellent, mistake, inaccuracy, blunder (rapid); good, best.
+BLITZ_LABELS = [("best", "0"), ("good", "4"), ("best", "0"), ("great", "0")]
+# My moves cover every label: excellent, mistake, inaccuracy, blunder (rapid); good, great.
 
 
 def test_moves_by_clock_and_think_time_match_the_definitions(session_factory, stats) -> None:

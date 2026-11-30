@@ -101,7 +101,7 @@ class PositionEvaluation(Base):
 
 
 # The classifier's labels (classification.moves.Label; a unit test keeps the two equal).
-MOVE_LABELS = ("forced", "best", "excellent", "good", "inaccuracy", "mistake", "blunder")
+MOVE_LABELS = ("forced", "great", "best", "excellent", "good", "inaccuracy", "mistake", "blunder")
 
 
 class MoveClassification(Base):

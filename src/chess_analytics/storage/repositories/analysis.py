@@ -11,8 +11,9 @@ Like every repository, this one never commits: the service owns the transaction.
 """
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -131,24 +132,28 @@ class AnalysisRepository:
             )
         )
 
-    def count_fresh_analysed(self, player_id: int) -> int:
-        """The player's games with a fresh, successful analysis by any config (the same
-        games the stats count as analysed)."""
-        fresh = (
-            select(GameAnalysis.id)
-            .where(
-                GameAnalysis.game_id == Game.id,
-                GameAnalysis.status == "succeeded",
-                GameAnalysis.moves_hash == Game.moves_hash,
-            )
-            .exists()
-        )
+    def count_fresh_analysed(self, player_id: int, *, config_id: int | None = None) -> int:
+        """The player's games with a fresh, successful analysis: by any config (the games
+        the stats count as analysed), or by `config_id` only."""
+        conditions = [
+            GameAnalysis.game_id == Game.id,
+            GameAnalysis.status == "succeeded",
+            GameAnalysis.moves_hash == Game.moves_hash,
+        ]
+        if config_id is not None:
+            conditions.append(GameAnalysis.analysis_config_id == config_id)
+        fresh = select(GameAnalysis.id).where(*conditions).exists()
         return self._session.scalar(
             select(func.count())
             .select_from(Game)
             .join(GamePlayer, GamePlayer.game_id == Game.id)
             .where(GamePlayer.player_id == player_id, fresh)
         )
+
+    def current_config_id(self) -> int | None:
+        """The newest engine config: the one workers use now (each registers its config
+        when it starts), and the one the stats prefer when a game has several."""
+        return self._session.scalar(select(func.max(AnalysisConfig.id)))
 
     # -------------------------------------------------------------- analyses ---
 
@@ -196,18 +201,10 @@ class AnalysisRepository:
         self._session.execute(
             insert(PositionEvaluation),
             [
-                {
-                    "game_analysis_id": analysis_id,
-                    "ply": ply,
-                    "pv_rank": 1,
-                    "score_cp": result.score.cp,
-                    "mate_in": result.score.mate,
-                    "best_move_uci": result.best_move_uci,
-                    "pv_uci": list(result.pv_uci) or None,
-                    "depth_reached": result.depth,
-                    "nodes_searched": result.nodes,
-                }
+                _evaluation_row(analysis_id, ply, rank, line)
                 for ply, result in enumerate(results)
+                for rank, line in ((1, result), (2, result.second))
+                if line is not None
             ],
         )
         self._session.execute(
@@ -217,23 +214,26 @@ class AnalysisRepository:
         )
 
     def load_evaluations(self, analysis_id: int) -> list[EngineResult]:
+        """One result per ply, with its second-best line when MultiPV 2 stored one."""
         rows = self._session.scalars(
             select(PositionEvaluation)
-            .where(
-                PositionEvaluation.game_analysis_id == analysis_id, PositionEvaluation.pv_rank == 1
-            )
-            .order_by(PositionEvaluation.ply)
+            .where(PositionEvaluation.game_analysis_id == analysis_id)
+            .order_by(PositionEvaluation.ply, PositionEvaluation.pv_rank)
         )
-        return [
-            EngineResult(
+        results: dict[int, EngineResult] = {}
+        for row in rows:
+            line = EngineResult(
                 score=Score(cp=row.score_cp, mate=row.mate_in),
                 best_move_uci=row.best_move_uci,
                 pv_uci=tuple(row.pv_uci or ()),
                 depth=row.depth_reached,
                 nodes=row.nodes_searched,
             )
-            for row in rows
-        ]
+            if row.pv_rank == 1:
+                results[row.ply] = line
+            elif row.pv_rank == 2:
+                results[row.ply] = replace(results[row.ply], second=line)
+        return [results[ply] for ply in sorted(results)]
 
     # -------------------------------------------------------- classifications ---
 
@@ -271,3 +271,17 @@ class AnalysisRepository:
         ]
         if values:  # a game with no moves has nothing to classify
             self._session.execute(insert(MoveClassification), values)
+
+
+def _evaluation_row(analysis_id: int, ply: int, rank: int, line: EngineResult) -> dict[str, Any]:
+    return {
+        "game_analysis_id": analysis_id,
+        "ply": ply,
+        "pv_rank": rank,
+        "score_cp": line.score.cp,
+        "mate_in": line.score.mate,
+        "best_move_uci": line.best_move_uci,
+        "pv_uci": list(line.pv_uci) or None,
+        "depth_reached": line.depth,
+        "nodes_searched": line.nodes,
+    }

@@ -17,7 +17,11 @@ import structlog
 from chess_analytics.config import get_settings
 from chess_analytics.logging_setup import configure_logging
 from chess_analytics.storage.db import create_db_engine, create_session_factory
-from chess_analytics.worker.handlers import build_handlers, stockfish_holder
+from chess_analytics.worker.handlers import (
+    build_handlers,
+    register_engine_config,
+    stockfish_holder,
+)
 from chess_analytics.worker.runner import Worker
 
 log = structlog.get_logger(__name__)
@@ -41,7 +45,8 @@ def main() -> None:
 
     engine = create_db_engine(settings)
     session_factory = create_session_factory(engine)
-    engines = stockfish_holder(settings)  # Stockfish starts on the first job that needs it
+    engines = stockfish_holder(settings)
+    register_engine_config(engines, session_factory)  # starts Stockfish, records its config
     worker = Worker(
         session_factory,
         build_handlers(settings, session_factory, engines),

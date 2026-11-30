@@ -176,7 +176,9 @@ class GameDetail(BaseModel):
 
 # --------------------------------------------------------------- analysis ---
 
-MoveLabel = Literal["forced", "best", "excellent", "good", "inaccuracy", "mistake", "blunder"]
+MoveLabel = Literal[
+    "forced", "great", "best", "excellent", "good", "inaccuracy", "mistake", "blunder"
+]
 
 
 class EngineConfig(BaseModel):
@@ -289,9 +291,11 @@ class MonthlyQuality(Coverage, QualitySummary):
 class MoveBucket(BaseModel):
     moves: int = Field(description="The player's analysed moves here (forced moves excluded)")
     accuracy: Decimal | None = Field(description="Over these moves, as for a game (ADR-026)")
-    best_per_100: Decimal | None = Field(
-        description="Per 100 of these moves; the six labels add up to 100 (before rounding)"
+    great_per_100: Decimal | None = Field(
+        description="Per 100 of these moves; the labels add up to 100 (before rounding). "
+        "Great needs the engine's second-best line (ADR-034): 0 for older analyses"
     )
+    best_per_100: Decimal | None
     excellent_per_100: Decimal | None
     good_per_100: Decimal | None
     inaccuracies_per_100: Decimal | None
