@@ -9,8 +9,8 @@ blunders and mistakes) through an API and a dashboard.
 > **Status:** V1 complete. Chess.com ingestion, processing into a clean model, background
 > jobs, an HTTP API, Stockfish analysis with move classification and accuracy, and a
 > Streamlit dashboard (Phases 1–7). V2 in progress: Phase 8 (dashboard pages) and
-> Phases 9–12 ("Analyse all", accuracy by month, weaknesses, time management) done, Phase 13
-> (opponent countries) in progress; see the roadmap.
+> Phases 9–13 ("Analyse all", accuracy by month, weaknesses, time management, opponent
+> countries) done; see the roadmap.
 
 ## Architecture at a glance
 
@@ -36,8 +36,6 @@ talks to the backend only over HTTP.
 
 **V2, still to come:**
 
-- **Phase 13 – Opponent countries:** results by the opponent's country (from Chess.com
-  profiles; plan in DATA_MODEL.md §8).
 - **Phase 14 – MultiPV 2:** the engine's second-best move too, so a position with only
   one good move can be recognised (Great / Brilliant moves, and how hard a position was).
 - **Phase 15 – Study your positions** (requested 2026-12-01). Long thinks that still end in
@@ -191,8 +189,10 @@ results by time class and colour, rating history), *Openings* (results per openi
 and as Black) and *Accuracy* (accuracy, error rates by month, good moves and errors by game phase, winning
 or losing, opponent strength) and per analysed game, with how many
 games are analysed, and *Analyse all* / *Stop* for the older games, with live progress)
-and *Time* (games that reached time trouble and the score in them; every move label by clock
-left and by time spent on the move; timed games only).
+*Time* (games that reached time trouble and the score in them; every move label by clock
+left and by time spent on the move; timed games only) and *Opponents* (your score by the
+opponent's country, with a minimum number of games; countries are fetched in the background
+after each sync).
 **Games**: the player's games; select one to open it. **Game**: both sides'
 accuracy, the evaluation over the game with errors marked, every move with its label, and
 an *Analyse* button for games outside the latest 20. *Sync from Chess.com* in the sidebar

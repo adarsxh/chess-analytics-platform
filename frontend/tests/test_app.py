@@ -1,4 +1,5 @@
-"""The statistics pages (Overview, Openings, Accuracy, Time), run by AppTest against a fake API.
+"""The statistics pages (Overview, Openings, Accuracy, Time, Opponents), run by AppTest
+against a fake API.
 
 The Overview is the default page, so it runs through the real app.py (sidebar included);
 the other pages run on their own via AppTest.from_function.
@@ -62,6 +63,19 @@ STATS = {
              "accuracy": "78.4" if b == "similar" else None, "inaccuracies_per_game": None,
              "mistakes_per_game": None, "blunders_per_game": "1.00" if b == "similar" else None}
             for b in ("much_lower", "lower", "similar", "higher", "much_higher")
+        ],
+    },
+    "countries": {
+        "coverage": {"games": 40, "with_country": 30, "not_checked_yet": 6},
+        "countries": [
+            {"country_code": "IN", "country": "India", "games": 25, "wins": 15, "draws": 0,
+             "losses": 10, "score_percent": "60.0", "analysed_games": 25, "accuracy": "70.1",
+             "inaccuracies_per_game": "2.00", "mistakes_per_game": "1.00",
+             "blunders_per_game": "1.50"},
+            {"country_code": "XE", "country": "England", "games": 5, "wins": 1, "draws": 2,
+             "losses": 2, "score_percent": "40.0", "analysed_games": 0, "accuracy": None,
+             "inaccuracies_per_game": None, "mistakes_per_game": None,
+             "blunders_per_game": None},
         ],
     },
     "time": {
@@ -143,6 +157,12 @@ def accuracy_script() -> None:
     accuracy_page.render()
 
 
+def opponents_script() -> None:
+    from dashboard import opponents_page
+
+    opponents_page.render()
+
+
 def time_script() -> None:
     from dashboard import time_page
 
@@ -165,8 +185,10 @@ def views(api: FakeApi) -> set[str]:
     return {view for _, view, _ in api.calls}
 
 
-ALL_PAGES = pytest.mark.parametrize("page", [None, openings_script, accuracy_script, time_script],
-                                    ids=["overview", "openings", "accuracy", "time"])  # fmt: skip
+ALL_PAGES = pytest.mark.parametrize(
+    "page", [None, openings_script, accuracy_script, time_script, opponents_script],
+    ids=["overview", "openings", "accuracy", "time", "opponents"],
+)  # fmt: skip
 
 
 @ALL_PAGES
@@ -286,6 +308,50 @@ def test_time_charts_use_readable_bucket_labels_in_order() -> None:
     assert values == set(THINK_TIMES.values())
 
 
+def test_opponents_page_shows_countries_with_enough_games(fake_api: FakeApi) -> None:
+    app = run("me", page=opponents_script)
+    assert not app.exception
+    assert app.header[0].value == "Opponents · me"
+    assert "known for 30 of 40 games" in app.caption[0].value
+    assert app.info[0].value.startswith("6 games' opponents haven't been looked up yet")
+    assert len(app.get("vega_lite_chart")) == 1
+    assert app.dataframe[0].value["country"].tolist() == ["🇮🇳 India"]  # England: 5 < 10
+    assert views(fake_api) == {"overview", "countries"}
+
+    app.select_slider[0].set_value(5).run()
+    assert app.dataframe[0].value["country"].tolist() == ["🇮🇳 India", "🏳️ England"]
+
+    app.select_slider[0].set_value(50).run()
+    assert "No country has 50 games or more" in app.caption[-1].value
+
+
+def test_opponents_page_before_any_profile_is_fetched(fake_api: FakeApi) -> None:
+    fake_api.stats_override = {
+        "countries": {
+            "coverage": {"games": 40, "with_country": 0, "not_checked_yet": 40},
+            "countries": [],
+        }
+    }
+    app = run("me", page=opponents_script)
+    assert not app.exception
+    assert "known for 0 of 40 games" in app.caption[0].value
+    assert len(app.dataframe) == 0 and len(app.get("vega_lite_chart")) == 0
+
+
+def test_country_chart_has_a_reference_line_and_most_played_on_top() -> None:
+    from dashboard.opponents_page import score_chart
+    from dashboard.tables import countries_frame, flag
+
+    assert (flag("IN"), flag("XE")) == ("🇮🇳", "🏳️")
+    frame = countries_frame(STATS["countries"]["countries"], min_games=1)
+    spec = score_chart(frame, overall=56.7).to_dict()
+    bars, labels, rule = spec["layer"]
+    assert bars["encoding"]["y"]["sort"] == ["🇮🇳 India", "🏳️ England"]
+    assert bars["encoding"]["x"]["scale"]["domain"] == [0, 100]
+    assert rule["mark"]["type"] == "rule" and rule["data"]["values"] == [{"overall": 56.7}]
+    assert spec["height"] == {"step": 26}  # a fixed total height collapses in Streamlit
+
+
 def test_analyse_all_starts_shows_progress_and_stops(fake_api: FakeApi) -> None:
     app = run("me", page=accuracy_script)
     assert app.get("progress")[0].proto.text == "1 of 2 games analysed (50%)"
@@ -360,7 +426,7 @@ def test_sidebar_groups_statistics_and_games() -> None:
 
     assert {section: [p.title for p in pages]
             for section, pages in navigation.SECTIONS.items()} == {
-        "Statistics": ["Overview", "Openings", "Accuracy", "Time"],
+        "Statistics": ["Overview", "Openings", "Accuracy", "Time", "Opponents"],
         "Games": ["Games", "Game"],
     }  # fmt: skip
 

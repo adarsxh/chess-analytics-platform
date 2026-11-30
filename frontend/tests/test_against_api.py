@@ -57,6 +57,12 @@ def time_script() -> None:
     time_page.render()
 
 
+def opponents_script() -> None:
+    from dashboard import opponents_page
+
+    opponents_page.render()
+
+
 def test_openings_accuracy_and_time_pages_render_real_responses() -> None:
     openings = AppTest.from_function(openings_script, default_timeout=30)
     openings.session_state["username"] = PLAYER
@@ -77,6 +83,13 @@ def test_openings_accuracy_and_time_pages_render_real_responses() -> None:
     time.run()
     assert not time.exception and not time.error and not time.warning
     assert len(time.get("vega_lite_chart")) == 2  # by clock left, by think time
+
+    opponents = AppTest.from_function(opponents_script, default_timeout=30)
+    opponents.session_state["username"] = PLAYER
+    opponents.run()
+    assert not opponents.exception and not opponents.error and not opponents.warning
+    opponents.select_slider[0].set_value(1).run()  # the stub's 2 games: India, 1 game
+    assert opponents.dataframe[0].value["country"].tolist() == ["🇮🇳 India"]
 
 
 def games_script() -> None:
