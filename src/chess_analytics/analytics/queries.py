@@ -81,17 +81,29 @@ _RECORD_COLUMNS = """
 
 # For each game, the analysis to report: fresh and successful (ADR-017), the newest engine
 # config if there are several, labelled by the newest classifier version stored for it.
+#
+# Query plans (found on real data): Postgres plans every later step from its estimate of
+# how many rows each step returns, and an estimate of 1 row where there are thousands
+# makes it loop over everything after it once per game (quadratic). Hence:
+# - `analyses` joins on game_id only and computes freshness per row. Joined on game_id AND
+#   moves_hash, Postgres treats the two as independent, multiplies their selectivities and
+#   expects 1 analysis in all (2026-12-01: 6 s at 2,447 games).
+# - MATERIALIZED steps are computed once, not inlined into each use (2026-11-28: 24 s at 418
+#   games).
 _CHOSEN_ANALYSES = """
-chosen AS (
-    SELECT DISTINCT ON (ga.game_id) ga.game_id, ga.id AS analysis_id
+analyses AS MATERIALIZED (
+    SELECT ga.game_id, ga.id AS analysis_id, ga.analysis_config_id,
+           ga.moves_hash = m.moves_hash AS fresh
     FROM analysis.game_analyses AS ga
     JOIN player_games AS m ON m.game_id = ga.game_id
-    WHERE ga.status = 'succeeded' AND ga.moves_hash = m.moves_hash
-    ORDER BY ga.game_id, ga.analysis_config_id DESC
+    WHERE ga.status = 'succeeded'
 ),
--- MATERIALIZED: computed once. Inlined, Postgres estimates 1 row for this grouping and
--- then re-runs everything joined to it once per analysed game: 24 s at 418 games, growing
--- with the square of the count (found on real data, 2026-11-28).
+chosen AS (
+    SELECT DISTINCT ON (game_id) game_id, analysis_id
+    FROM analyses
+    WHERE fresh
+    ORDER BY game_id, analysis_config_id DESC
+),
 labelled AS MATERIALIZED (
     SELECT c.game_id, c.analysis_id, max(mc.classifier_version) AS classifier_version
     FROM chosen AS c
@@ -219,7 +231,7 @@ LIMIT :limit
             text(f"""
 WITH {cte},
 {_CHOSEN_ANALYSES},
-player_moves AS MATERIALIZED (  -- computed once, see `labelled`
+player_moves AS MATERIALIZED (  -- computed once, see _CHOSEN_ANALYSES
     -- The player's own moves: odd plies are made by the side to move in the start position.
     SELECT l.game_id, mc.label,
            greatest(0, least(100, :acc_scale * exp(-:acc_decay * mc.eval_loss) + :acc_offset))
@@ -229,21 +241,30 @@ player_moves AS MATERIALIZED (  -- computed once, see `labelled`
     JOIN analysis.move_classifications AS mc
       ON mc.game_analysis_id = l.analysis_id AND mc.classifier_version = l.classifier_version
     WHERE ((mc.ply % 2 = 1) = (split_part(m.initial_fen, ' ', 2) = 'w')) = (m.color = 'white')
+),
+-- Totals per game first (one pass over the moves), then one row per game to join.
+per_game AS (
+    SELECT game_id,
+           -- (mean + harmonic mean) / 2 of move accuracies, forced moves excluded
+           -- (accuracy.py)
+           round(((avg(accuracy) FILTER (WHERE label <> 'forced')
+                   + count(*) FILTER (WHERE label <> 'forced')
+                     / sum(1 / greatest(accuracy, :harmonic_floor))
+                           FILTER (WHERE label <> 'forced')) / 2)::numeric, 1) AS accuracy,
+           count(*) AS moves,
+           count(*) FILTER (WHERE label = 'inaccuracy') AS inaccuracies,
+           count(*) FILTER (WHERE label = 'mistake') AS mistakes,
+           count(*) FILTER (WHERE label = 'blunder') AS blunders
+    FROM player_moves
+    GROUP BY game_id
 )
 SELECT m.game_id, m.end_time, m.time_class, m.color, m.outcome, m.source_accuracy,
-       -- (mean + harmonic mean) / 2 of move accuracies, forced moves excluded (accuracy.py)
-       round(((avg(pm.accuracy) FILTER (WHERE pm.label <> 'forced')
-               + count(*) FILTER (WHERE pm.label <> 'forced')
-                 / sum(1 / greatest(pm.accuracy, :harmonic_floor))
-                       FILTER (WHERE pm.label <> 'forced')) / 2)::numeric, 1) AS accuracy,
-       count(pm.label) AS moves,
-       count(*) FILTER (WHERE pm.label = 'inaccuracy') AS inaccuracies,
-       count(*) FILTER (WHERE pm.label = 'mistake') AS mistakes,
-       count(*) FILTER (WHERE pm.label = 'blunder') AS blunders
+       pg.accuracy, coalesce(pg.moves, 0) AS moves,
+       coalesce(pg.inaccuracies, 0) AS inaccuracies, coalesce(pg.mistakes, 0) AS mistakes,
+       coalesce(pg.blunders, 0) AS blunders
 FROM player_games AS m
 JOIN labelled AS l ON l.game_id = m.game_id
-LEFT JOIN player_moves AS pm ON pm.game_id = m.game_id
-GROUP BY m.game_id, m.end_time, m.time_class, m.color, m.outcome, m.source_accuracy
+LEFT JOIN per_game AS pg ON pg.game_id = m.game_id
 ORDER BY m.end_time DESC, m.game_id DESC
 """),
             params
