@@ -12,10 +12,17 @@ import streamlit as st
 
 from dashboard import session
 from dashboard.api import ApiError, NotFound
-from dashboard.tables import ERROR_KINDS, OUTCOMES, errors_per_100_frame
+from dashboard.tables import ERROR_KINDS, MOVE_KINDS, OUTCOMES, label_mix_frame
 
 OUTCOME_COLORS = alt.Scale(domain=OUTCOMES, range=["#4c9a5b", "#9e9e9e", "#c4524a"])
-ERROR_COLORS = alt.Scale(domain=ERROR_KINDS, range=["#e3b341", "#e07b39", "#c4524a"])
+# Move labels are an ordered scale, so a diverging palette: one green ramp for good moves,
+# a neutral gray for "good", one red ramp for errors (light to dark = worse). Each ramp
+# checked for monotone lightness, visible steps and contrast in light and dark themes.
+LABEL_COLORS = {"best": "#2e7d4a", "excellent": "#7fbf8e", "good": "#9e9e9e",
+                "inaccuracy": "#e8a598", "mistake": "#d0614f", "blunder": "#a8322a"}  # fmt: skip
+ERROR_COLORS = alt.Scale(
+    domain=ERROR_KINDS, range=[LABEL_COLORS[k] for k in ("inaccuracy", "mistake", "blunder")]
+)
 # Month and short year ("Jul '25") on ticks at the start of a month: the default labels name
 # the year only at January, so a lone "July" doesn't say which year it is. Over a short range
 # the ticks fall inside a month and show the day instead ("10 Nov"), not "Nov '26" repeated.
@@ -67,30 +74,44 @@ def load(title: str, *views: str) -> Loaded | None:
     return Loaded(selected.username, fetched)
 
 
-def errors_per_100_chart(
+def label_mix_chart(
     rows: list[dict], key: str, order: list[str], title: str, *, labels: dict | None = None
 ) -> alt.Chart:
-    """Grouped bars: inaccuracies, mistakes and blunders per 100 moves in each bucket.
+    """One 100 % bar per bucket, split into the six move labels from best (left) to
+    blunder (right), so both ends line up across buckets and compare directly.
     `labels` renames bucket values for display (e.g. "under_2s" → "< 2 s")."""
-    frame = errors_per_100_frame(rows, key)
+    frame = label_mix_frame(rows, key)
     if labels is not None:
         frame[key] = frame[key].map(labels)
         order = [labels[name] for name in order]
+    names = list(MOVE_KINDS.values())
+    colors = alt.Scale(domain=names, range=list(LABEL_COLORS.values()))
+    bucket = key.replace("_", " ").capitalize()
     return (
         alt.Chart(frame)
         .mark_bar()
         .encode(
-            x=alt.X(f"{key}:N", sort=order, title=None, axis=alt.Axis(labelAngle=0)),
-            xOffset=alt.XOffset("kind:N", sort=ERROR_KINDS),
-            y=alt.Y("per_100:Q", title="Per 100 moves"),
-            color=alt.Color("kind:N", title=None, sort=ERROR_KINDS, scale=ERROR_COLORS),
+            y=alt.Y(f"{key}:N", sort=order, title=None),
+            x=alt.X(
+                "per_100:Q", stack="zero", title="% of your moves", scale=alt.Scale(domain=[0, 100])
+            ),  # fmt: skip
+            color=alt.Color(
+                "label:N",
+                title=None,
+                sort=names,
+                scale=colors,
+                legend=alt.Legend(orient="bottom", columns=3),
+            ),  # fmt: skip
+            order=alt.Order("rank:Q"),
             tooltip=[
-                alt.Tooltip(f"{key}:N", title=key.replace("_", " ").capitalize()),
-                alt.Tooltip("kind:N", title="Error"),
-                alt.Tooltip("per_100:Q", title="Per 100 moves"),
+                alt.Tooltip(f"{key}:N", title=bucket),
+                alt.Tooltip("label:N", title="Move"),
+                alt.Tooltip("per_100:Q", title="% of these moves"),
                 alt.Tooltip("moves:Q", title="Your moves"),
                 alt.Tooltip("accuracy:Q", title="Accuracy %"),
             ],
         )
-        .properties(title=title)
+        # A height per bar, not in total: Streamlit 1.67 squeezes a fixed-height chart with
+        # categories on the y axis to zero (seen in the browser; AppTest can't show it).
+        .properties(title=title, height=alt.Step(36))
     )

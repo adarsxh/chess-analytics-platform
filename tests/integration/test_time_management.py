@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from chess_analytics.analytics import time_management as tm
 from chess_analytics.analytics.accuracy import game_accuracy
-from chess_analytics.analytics.queries import Filters, PlayerAnalytics
+from chess_analytics.analytics.queries import MOVE_KINDS, Filters, PlayerAnalytics
 from chess_analytics.domain.game import (
     Color,
     GameResult,
@@ -83,8 +83,7 @@ def check(rows: list[dict], key: str, expected: dict) -> None:
             assert row["accuracy"] is None and row["blunders_per_100"] is None
             continue
         assert row["accuracy"] == round(Decimal(game_accuracy(loss for _, loss in moves)), 1)
-        for kind, label in (("blunders", "blunder"), ("mistakes", "mistake"),
-                            ("inaccuracies", "inaccuracy")):  # fmt: skip
+        for kind, label in MOVE_KINDS:
             count = sum(1 for lab, _ in moves if lab == label)
             assert row[f"{kind}_per_100"] == round(Decimal(count) * 100 / len(moves), 1), row
 
@@ -106,14 +105,15 @@ def stats(session_factory: sessionmaker[Session]):
 RAPID = [(599_000, 1_000), (5_000, 1_000), (499_000, 100_000), (4_000, 1_000),
          (60_000, 439_000), (3_000, 1_000), (59_900, 100), (2_000, 1_000),
          (30_000, 29_900), (1_000, 1_000)]  # fmt: skip
-RAPID_LABELS = [("forced", "0"), ("best", "0"), ("blunder", "40"), ("good", "3"),
+RAPID_LABELS = [("forced", "0"), ("best", "0"), ("excellent", "1"), ("good", "3"),
                 ("mistake", "22"), ("best", "0"), ("inaccuracy", "12"), ("good", "2"),
                 ("blunder", "33"), ("best", "0")]  # fmt: skip
 # 3|2 as Black, trouble under 18 s. Ply 2: 17.5 s left after it, but 20.5 s before it
 # (17.5 + 5 − 2): not trouble; exactly 5 s of thought is "5 to 15 s". Ply 4: 17.8 s
 # before (17.5 + 2.3 − 2): trouble, though forgetting the increment would make it 19.8 s.
 BLITZ = [(178_000, 4_000), (17_500, 5_000), (170_000, 9_000), (17_500, 2_300)]
-BLITZ_LABELS = [("best", "0"), ("mistake", "24"), ("best", "0"), ("blunder", "45")]
+BLITZ_LABELS = [("best", "0"), ("good", "4"), ("best", "0"), ("best", "0")]
+# My moves cover every label: excellent, mistake, inaccuracy, blunder (rapid); good, best.
 
 
 def test_moves_by_clock_and_think_time_match_the_definitions(session_factory, stats) -> None:

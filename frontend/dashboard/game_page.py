@@ -6,10 +6,11 @@ import streamlit as st
 
 from dashboard import jobs, session
 from dashboard.api import ApiError, NotFound
+from dashboard.stats import LABEL_COLORS
 from dashboard.tables import eval_frame, moves_frame
 
-ERROR_COLORS = alt.Scale(domain=["inaccuracy", "mistake", "blunder"],
-                         range=["#e6b422", "#e07b39", "#c4524a"])  # fmt: skip
+ERRORS = ["inaccuracy", "mistake", "blunder"]
+ERROR_COLORS = alt.Scale(domain=ERRORS, range=[LABEL_COLORS[label] for label in ERRORS])
 
 
 def render() -> None:

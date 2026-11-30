@@ -370,6 +370,9 @@ bucketed AS (
 )
 SELECT GROUPING(phase) = 1 AS by_position, coalesce(phase, position) AS bucket,
        count(*) AS moves,
+       count(*) FILTER (WHERE label = 'best') AS best,
+       count(*) FILTER (WHERE label = 'excellent') AS excellent,
+       count(*) FILTER (WHERE label = 'good') AS good,
        count(*) FILTER (WHERE label = 'inaccuracy') AS inaccuracies,
        count(*) FILTER (WHERE label = 'mistake') AS mistakes,
        count(*) FILTER (WHERE label = 'blunder') AS blunders,
@@ -498,6 +501,9 @@ bucketed AS (
 SELECT GROUPING(clock) = 0 AS by_clock, GROUPING(think_time) = 0 AS by_think_time,
        coalesce(clock, think_time) AS bucket,
        count(*) AS moves, count(DISTINCT game_id) AS games,
+       count(*) FILTER (WHERE label = 'best') AS best,
+       count(*) FILTER (WHERE label = 'excellent') AS excellent,
+       count(*) FILTER (WHERE label = 'good') AS good,
        count(*) FILTER (WHERE label = 'inaccuracy') AS inaccuracies,
        count(*) FILTER (WHERE label = 'mistake') AS mistakes,
        count(*) FILTER (WHERE label = 'blunder') AS blunders,
@@ -571,8 +577,21 @@ class _Record:
     losses: int
 
 
+# Every non-forced label, best to worst: a bucket's rates add up to 100 (before rounding).
+# (API name, stored label)
+MOVE_KINDS = (
+    ("best", "best"),
+    ("excellent", "excellent"),
+    ("good", "good"),
+    ("inaccuracies", "inaccuracy"),
+    ("mistakes", "mistake"),
+    ("blunders", "blunder"),
+)
+
+
 def _move_bucket(key: str, name: str, row: Any) -> dict[str, Any]:
-    """Error rates per 100 of the player's moves in this bucket (buckets differ in size)."""
+    """Each label's share per 100 of the player's moves in this bucket (buckets differ in
+    size), the errors and the good moves alike."""
     moves = row.moves if row is not None else 0
 
     def per_100(count: int) -> Decimal | None:
@@ -582,10 +601,9 @@ def _move_bucket(key: str, name: str, row: Any) -> dict[str, Any]:
         key: name,
         "moves": moves,
         "accuracy": row.accuracy if row is not None else None,
-        "inaccuracies_per_100": per_100(row.inaccuracies) if row else None,
-        "mistakes_per_100": per_100(row.mistakes) if row else None,
-        "blunders_per_100": per_100(row.blunders) if row else None,
-    }
+        **{f"{kind}_per_100": per_100(getattr(row, kind)) if moves else None
+           for kind, _ in MOVE_KINDS},
+    }  # fmt: skip
 
 
 def _utc_month(moment: datetime) -> date:
