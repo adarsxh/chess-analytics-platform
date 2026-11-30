@@ -289,7 +289,12 @@ class MonthlyQuality(Coverage, QualitySummary):
 class MoveBucket(BaseModel):
     moves: int = Field(description="The player's analysed moves here (forced moves excluded)")
     accuracy: Decimal | None = Field(description="Over these moves, as for a game (ADR-026)")
-    inaccuracies_per_100: Decimal | None = Field(description="Per 100 of these moves")
+    best_per_100: Decimal | None = Field(
+        description="Per 100 of these moves; the six labels add up to 100 (before rounding)"
+    )
+    excellent_per_100: Decimal | None
+    good_per_100: Decimal | None
+    inaccuracies_per_100: Decimal | None
     mistakes_per_100: Decimal | None
     blunders_per_100: Decimal | None
 

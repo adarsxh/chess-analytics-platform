@@ -14,6 +14,9 @@ from dashboard import session
 from dashboard.api import NotFound
 
 APP = str(Path(__file__).resolve().parents[1] / "app.py")
+# The good-move rates of a bucket (fake: the same everywhere); none for a bucket without moves.
+GOOD = {"best_per_100": "30.0", "excellent_per_100": "30.0", "good_per_100": "26.0"}
+NO_GOOD = dict.fromkeys(GOOD)
 RECORD = {"games": 2, "wins": 1, "draws": 0, "losses": 1, "score_percent": "50.0"}
 STATS = {
     "overview": {"total": RECORD, "by_time_class": {"rapid": RECORD},
@@ -39,15 +42,16 @@ STATS = {
     ],
     "weaknesses": {
         "by_phase": [
-            {"phase": "opening", "moves": 10, "accuracy": "90.1", "inaccuracies_per_100": "10.0",
+            {"phase": "opening", "moves": 10, "accuracy": "90.1", "best_per_100": "40.0",
+             "excellent_per_100": "30.0", "good_per_100": "20.0", "inaccuracies_per_100": "10.0",
              "mistakes_per_100": "0.0", "blunders_per_100": "0.0"},
-            {"phase": "middlegame", "moves": 15, "accuracy": "70.2",
+            {"phase": "middlegame", "moves": 15, "accuracy": "70.2", **GOOD,
              "inaccuracies_per_100": "6.7", "mistakes_per_100": "0.0", "blunders_per_100": "6.7"},
-            {"phase": "endgame", "moves": 0, "accuracy": None, "inaccuracies_per_100": None,
-             "mistakes_per_100": None, "blunders_per_100": None},
+            {"phase": "endgame", "moves": 0, "accuracy": None, **NO_GOOD,
+             "inaccuracies_per_100": None, "mistakes_per_100": None, "blunders_per_100": None},
         ],
         "by_position": [
-            {"position": p, "moves": n, "accuracy": "80.0", "inaccuracies_per_100": "4.0",
+            {"position": p, "moves": n, "accuracy": "80.0", **GOOD, "inaccuracies_per_100": "4.0",
              "mistakes_per_100": "0.0", "blunders_per_100": "4.0"}
             for p, n in (("winning", 5), ("equal", 15), ("losing", 5))
         ],
@@ -63,12 +67,12 @@ STATS = {
     "time": {
         "coverage": {"analysed_games": 1, "total_games": 2, "percent": "50.0"},
         "by_clock": [
-            {"clock": b, "moves": n, "accuracy": "80.0", "inaccuracies_per_100": "4.0",
+            {"clock": b, "moves": n, "accuracy": "80.0", **GOOD, "inaccuracies_per_100": "4.0",
              "mistakes_per_100": "0.0", "blunders_per_100": "4.0"}
             for b, n in (("enough_time", 25), ("time_trouble", 5))
         ],
         "by_think_time": [
-            {"think_time": b, "moves": n, "accuracy": "80.0", "inaccuracies_per_100": "4.0",
+            {"think_time": b, "moves": n, "accuracy": "80.0", **GOOD, "inaccuracies_per_100": "4.0",
              "mistakes_per_100": "0.0", "blunders_per_100": "4.0"}
             for b, n in (("under_2s", 10), ("2_to_5s", 10), ("5_to_15s", 10), ("15_to_30s", 0),
                          ("30s_plus", 0))
@@ -231,7 +235,7 @@ def test_accuracy_page_shows_error_rates_and_games(fake_api: FakeApi) -> None:
     assert "Covers 1 of 2 games (50.0 %)" in app.caption[0].value
     assert len(app.get("vega_lite_chart")) == 5  # by month x2, by phase/position, per game
     assert [s.value for s in app.subheader] == [
-        "Analyse older games", "By month", "Where the errors happen",
+        "Analyse older games", "By month", "Good moves and errors",
         "Accuracy per analysed game",
     ]  # fmt: skip
     opponents = app.dataframe[0].value
@@ -250,7 +254,7 @@ def test_time_page_shows_time_trouble_and_errors_by_clock(fake_api: FakeApi) -> 
         "Games in time trouble": "1 (50%)", "Score in those games": "0.0 %",
         "Score in the others": "100.0 %",
     }  # fmt: skip
-    assert [s.value for s in app.subheader] == ["Errors and the clock"]
+    assert [s.value for s in app.subheader] == ["Your moves and the clock"]
     assert len(app.get("vega_lite_chart")) == 2
     assert "5 of 30 moves were made in time trouble" in app.caption[1].value
     assert views(fake_api) == {"overview", "time"}
@@ -272,12 +276,12 @@ def test_time_page_without_timed_or_analysed_games(fake_api: FakeApi) -> None:
 
 
 def test_time_charts_use_readable_bucket_labels_in_order() -> None:
-    from dashboard.stats import errors_per_100_chart
+    from dashboard.stats import label_mix_chart
     from dashboard.tables import THINK_TIMES
 
-    spec = errors_per_100_chart(STATS["time"]["by_think_time"], "think_time", list(THINK_TIMES),
-                                "By time spent", labels=THINK_TIMES).to_dict()  # fmt: skip
-    assert spec["encoding"]["x"]["sort"] == ["< 2 s", "2–5 s", "5–15 s", "15–30 s", "30 s +"]
+    spec = label_mix_chart(STATS["time"]["by_think_time"], "think_time", list(THINK_TIMES),
+                           "By time spent", labels=THINK_TIMES).to_dict()  # fmt: skip
+    assert spec["encoding"]["y"]["sort"] == ["< 2 s", "2–5 s", "5–15 s", "15–30 s", "30 s +"]
     values = {row["think_time"] for row in spec["datasets"][spec["data"]["name"]]}
     assert values == set(THINK_TIMES.values())
 
@@ -326,19 +330,29 @@ def test_monthly_charts_show_months_with_analysed_games_only() -> None:
     assert accuracy["layer"][0]["encoding"]["y"]["scale"]["domain"] == [0, 100]
 
 
-def test_error_rate_charts_keep_every_bucket_in_order() -> None:
-    from dashboard.stats import errors_per_100_chart
-    from dashboard.tables import PHASES, errors_per_100_frame
+def test_label_mix_charts_keep_every_bucket_and_label_in_order() -> None:
+    from dashboard.stats import LABEL_COLORS, label_mix_chart
+    from dashboard.tables import PHASES, label_mix_frame
 
     rows = STATS["weaknesses"]["by_phase"]
-    frame = errors_per_100_frame(rows, "phase")
-    assert len(frame) == 9  # 3 phases x 3 error kinds, the empty endgame included as 0
+    frame = label_mix_frame(rows, "phase")
+    assert len(frame) == 18  # 3 phases x 6 labels, the empty endgame included as 0
+    opening = frame[frame["phase"] == "opening"]
+    assert opening["label"].tolist() == [
+        "Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder",
+    ]  # fmt: skip
+    assert opening["per_100"].tolist() == [40, 30, 20, 10, 0, 0]
     endgame = frame[frame["phase"] == "endgame"]
-    assert endgame["per_100"].tolist() == [0, 0, 0] and endgame["moves"].tolist() == [0, 0, 0]
+    assert set(endgame["per_100"]) == {0} and set(endgame["moves"]) == {0}
 
-    spec = errors_per_100_chart(rows, "phase", PHASES, "By game phase").to_dict()
-    assert spec["encoding"]["x"]["sort"] == ["opening", "middlegame", "endgame"]
-    assert spec["encoding"]["xOffset"]["sort"] == ["inaccuracies", "mistakes", "blunders"]
+    spec = label_mix_chart(rows, "phase", PHASES, "By game phase").to_dict()
+    assert spec["encoding"]["y"]["sort"] == ["opening", "middlegame", "endgame"]
+    assert spec["encoding"]["x"]["scale"]["domain"] == [0, 100]
+    color = spec["encoding"]["color"]
+    assert color["sort"] == ["Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder"]
+    assert color["scale"]["range"] == list(LABEL_COLORS.values())  # best green … blunder red
+    assert spec["encoding"]["order"]["field"] == "rank"  # stacked best first
+    assert spec["height"] == {"step": 36}  # a fixed total height collapses in Streamlit
 
 
 def test_sidebar_groups_statistics_and_games() -> None:

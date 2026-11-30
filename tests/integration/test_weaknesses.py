@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from chess_analytics.analytics import weaknesses as weak
 from chess_analytics.analytics.accuracy import game_accuracy
-from chess_analytics.analytics.queries import Filters, PlayerAnalytics
+from chess_analytics.analytics.queries import MOVE_KINDS, Filters, PlayerAnalytics
 from chess_analytics.domain.game import Color, GameResult, Outcome, ParsedMove, ParsedPlayer
 from chess_analytics.engine.base import Score
 from chess_analytics.storage.repositories.queries import GameQueries
@@ -84,8 +84,7 @@ def check(rows: list[dict], key: str, expected: dict) -> None:
             continue
         accuracy = game_accuracy(loss for _, loss in moves)
         assert row["accuracy"] == round(Decimal(accuracy), 1), row
-        for kind, label in (("blunders", "blunder"), ("mistakes", "mistake"),
-                            ("inaccuracies", "inaccuracy")):  # fmt: skip
+        for kind, label in MOVE_KINDS:
             count = sum(1 for lab, _ in moves if lab == label)
             assert row[f"{kind}_per_100"] == round(Decimal(count) * 100 / len(moves), 1), row
 
@@ -111,6 +110,7 @@ def test_moves_by_phase_and_position_match_the_definitions(session_factory, stat
     white_scores[22] = Score(mate=2)  # before ply 23: I mate in 2
     white_labels = [("best", "0"), ("good", "3")] * 12
     white_labels[0] = ("forced", "0")
+    white_labels[2] = ("excellent", "1")  # ply 3: every label occurs somewhere
     white_labels[4] = ("blunder", "35")  # ply 5, losing position (-300 for me)
     white_labels[10] = ("mistake", "22")  # ply 11, equal (-120 ≈ 37 %)
     white_labels[20] = ("inaccuracy", "12")  # ply 21, middlegame

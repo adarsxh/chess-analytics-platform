@@ -6,7 +6,7 @@ run short of. Move statistics cover analysed games; game results cover all timed
 
 import streamlit as st
 
-from dashboard.stats import errors_per_100_chart, load
+from dashboard.stats import label_mix_chart, load
 from dashboard.tables import CLOCK, THINK_TIMES
 
 
@@ -46,32 +46,31 @@ def _percent(value) -> str:
 
 
 def _errors(time: dict) -> None:
-    st.subheader("Errors and the clock")
+    st.subheader("Your moves and the clock")
     coverage = time["coverage"]
     if not coverage["analysed_games"]:
         st.caption("No analysed timed games yet.")
         return
     left, right = st.columns(2)
     left.altair_chart(
-        errors_per_100_chart(
-            time["by_clock"], "clock", list(CLOCK), "By clock left", labels=CLOCK
-        ),  # fmt: skip
+        label_mix_chart(time["by_clock"], "clock", list(CLOCK), "By clock left", labels=CLOCK),
         width="stretch",
     )
     right.altair_chart(
-        errors_per_100_chart(
+        label_mix_chart(
             time["by_think_time"],
             "think_time",
             list(THINK_TIMES),
             "By time spent on the move",
             labels=THINK_TIMES,
-        ),  # fmt: skip
+        ),
         width="stretch",
     )
     in_trouble = next(r for r in time["by_clock"] if r["clock"] == "time_trouble")["moves"]
     moves = sum(r["moves"] for r in time["by_clock"])
     st.caption(
-        f"Per 100 of your moves, over {coverage['analysed_games']:,} analysed timed games "
+        "Every move you made, by label (share of your moves), over "
+        f"{coverage['analysed_games']:,} analysed timed games "
         f"({coverage['percent']} % of them); {in_trouble:,} of {moves:,} moves were made in "
         "time trouble. Long thinks go with more errors partly because hard positions take "
         "longer: the chart shows where errors happen, not that thinking causes them. In time "

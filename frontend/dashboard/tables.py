@@ -76,17 +76,28 @@ THINK_TIMES = {"under_2s": "< 2 s", "2_to_5s": "2–5 s", "5_to_15s": "5–15 s"
                "15_to_30s": "15–30 s", "30s_plus": "30 s +"}  # fmt: skip
 
 
-def errors_per_100_frame(rows: list[dict[str, Any]], key: str) -> pd.DataFrame:
-    """One row per (bucket, error kind) with its rate per 100 moves, for grouped bars.
-    Buckets without moves are kept (rate 0) so every chart shows all three buckets."""
+# Every label of a non-forced move, best to worst, as the API names them, and for display.
+MOVE_KINDS = {
+    "best": "Best",
+    "excellent": "Excellent",
+    "good": "Good",
+    "inaccuracies": "Inaccuracy",
+    "mistakes": "Mistake",
+    "blunders": "Blunder",
+}
+
+
+def label_mix_frame(rows: list[dict[str, Any]], key: str) -> pd.DataFrame:
+    """One row per (bucket, label) with its share of the bucket's moves, best first, for a
+    stacked bar. Buckets without moves are kept (shares 0) so every chart shows them all."""
     records = [
-        {key: row[key], "kind": kind, "per_100": float(row[f"{kind}_per_100"] or 0),
-         "moves": row["moves"],
+        {key: row[key], "label": label, "rank": rank,
+         "per_100": float(row[f"{kind}_per_100"] or 0), "moves": row["moves"],
          "accuracy": float(row["accuracy"]) if row["accuracy"] is not None else None}
         for row in rows
-        for kind in ERROR_KINDS
+        for rank, (kind, label) in enumerate(MOVE_KINDS.items())
     ]  # fmt: skip
-    return pd.DataFrame(records, columns=[key, "kind", "per_100", "moves", "accuracy"])
+    return pd.DataFrame(records, columns=[key, "label", "rank", "per_100", "moves", "accuracy"])
 
 
 def opponents_frame(rows: list[dict[str, Any]]) -> pd.DataFrame:

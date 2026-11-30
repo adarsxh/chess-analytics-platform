@@ -1065,3 +1065,35 @@ tests check the SQL against); `GET .../stats/time` takes the usual filters.
   dashboard says so.
 - (−) In time trouble games are often decided, so lost win chance (our error measure) is
   small there; error rates look lower than they "feel".
+
+## ADR-032: Show every move label, not only errors
+
+- **Status:** Accepted · **Date:** 2026-12-01
+
+### Context
+The phase, position, clock and think-time views (ADR-030, ADR-031) showed only
+inaccuracies, mistakes and blunders. On the main user's 79,443 analysed moves, errors cause
+78 % of the win chance lost, but "good" moves (20 % of moves) cause 18 %, more than all
+mistakes, and the share of best moves separates wins from losses (38.9 % vs 30.7 %) as
+clearly as blunders do. Neither showed.
+
+### Decision
+- Every move bucket reports all six labels of non-forced moves per 100 moves (`best`,
+  `excellent`, `good` added to the API; the six add up to 100 before rounding).
+- The dashboard draws each bucket as one 100 % bar from best (left) to blunder (right), so
+  both ends line up across buckets. Labels are an ordered scale, so the colours diverge:
+  a green ramp, a neutral gray for "good", a red ramp for errors; each ramp checked for
+  monotone lightness, visible steps and contrast in light and dark themes. The same reds
+  replace the yellow/orange/red used for errors elsewhere.
+- Bars get a height per row (`alt.Step`): Streamlit 1.67 squeezes a chart with a fixed
+  total height and categories on the y axis to nothing.
+
+### Alternatives
+- **One "% best or excellent" figure** next to accuracy: smaller, but hides the "good" leak.
+- **Wait for MultiPV 2 (Phase 14)**, which separates obvious best moves from hard-found
+  ones (Great / Brilliant): still planned; this shows what the stored labels can today.
+
+### Consequences
+- (+) Good moves and small leaks are visible, not only errors.
+- (−) Small error segments (≈ 5 %) are thinner than in the old error-only bars; the
+  tooltip gives each value.

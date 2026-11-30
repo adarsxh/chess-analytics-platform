@@ -7,7 +7,7 @@ from dashboard import analyse_all
 from dashboard.stats import (
     ERROR_COLORS,
     MONTH_YEAR,
-    errors_per_100_chart,
+    label_mix_chart,
     load,
     time_axis,
 )
@@ -123,23 +123,24 @@ def errors_by_month_chart(frame) -> alt.Chart:
 
 
 def _weaknesses(weaknesses: dict) -> None:
-    st.subheader("Where the errors happen")
+    st.subheader("Good moves and errors")
     if not any(row["moves"] for row in weaknesses["by_phase"]):
         st.caption("No analysed games yet.")
     else:
         left, right = st.columns(2)
         left.altair_chart(
-            errors_per_100_chart(weaknesses["by_phase"], "phase", PHASES, "By game phase"),
+            label_mix_chart(weaknesses["by_phase"], "phase", PHASES, "By game phase"),
             width="stretch",
         )
         right.altair_chart(
-            errors_per_100_chart(
+            label_mix_chart(
                 weaknesses["by_position"], "position", POSITIONS, "By position before the move"
             ),
             width="stretch",
         )
         st.caption(
-            "Per 100 of your moves, so phases of different length compare fairly. Opening = "
+            "Every move you made, by label: share of your moves, so phases of different "
+            "length compare fairly; green = good moves, red = errors. Opening = "
             "your first 10 moves; endgame = 6 or fewer queens, rooks, bishops and knights "
             "left. Winning / losing = the engine gave you ≥ 70 % / ≤ 30 % before the move. "
             "Errors are measured as lost win chance, so a lost position has little left to "
