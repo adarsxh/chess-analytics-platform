@@ -1,5 +1,6 @@
 """Player statistics (ADR-026): results, rating history, openings, accuracy (per game and
-per month), weaknesses (ADR-030), time management (ADR-031).
+per month), weaknesses (ADR-030), time management (ADR-031), opponent
+countries (ADR-033).
 
 Every endpoint takes the same filters, so a dashboard showing several of them describes
 one consistent set of games. Accuracy and error statistics include their coverage: how
@@ -16,6 +17,7 @@ from chess_analytics.api.dependencies import SessionDep
 from chess_analytics.api.routes.players import PlatformParam, Username, player_or_404
 from chess_analytics.api.schemas import (
     AccuracyStats,
+    Countries,
     MonthlyQuality,
     OpeningStats,
     OverviewStats,
@@ -144,3 +146,18 @@ def time_management(
     """Timed games only (daily games have no single clock). Definitions: ADR-031."""
     player_id = _player_id(session, username, platform)
     return TimeManagement(**PlayerAnalytics(session).time_management(player_id, filters))
+
+
+@router.get(
+    "/countries",
+    response_model=Countries,
+    summary="Results and accuracy by the opponent's country",
+)
+def countries(
+    username: Username, session: SessionDep, filters: FiltersDep,
+    platform: PlatformParam = "chesscom",
+) -> Countries:  # fmt: skip
+    """Countries come from opponents' profiles, fetched in the background after each sync;
+    `coverage` says how many games have one yet. Countries are self-declared."""
+    player_id = _player_id(session, username, platform)
+    return Countries(**PlayerAnalytics(session).countries(player_id, filters))

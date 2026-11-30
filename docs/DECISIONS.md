@@ -1097,3 +1097,44 @@ clearly as blunders do. Neither showed.
 - (+) Good moves and small leaks are visible, not only errors.
 - (−) Small error segments (≈ 5 %) are thinner than in the old error-only bars; the
   tooltip gives each value.
+
+## ADR-033: Opponent countries from profiles, fetched in batches after each sync
+
+- **Status:** Accepted · **Date:** 2026-12-01
+
+### Context
+V2 asks for results by the opponent's country. Chess.com puts a country only on a player's
+profile (`"country": ".../pub/country/IN"`), never in game data: one request per opponent.
+The main user has 2,409 different opponents in 2,447 games; Chess.com rate-limits parallel
+requests, so they must be fetched one at a time (~15–20 minutes in all).
+
+### Decision
+- **Automatic:** every sync queues an `enrich_players` job (deduplicated per player,
+  priority 200, after the sync's auto-analysis). No button.
+- **Batches of 100**, newest opponents first, each queuing the next while some remain. One
+  long job would hold a worker for 20 minutes, so a game someone asks to analyse would wait.
+  The continuation isn't deduplicated (its parent still runs under the shared key), so a
+  sync during a run can start a second chain; both skip checked profiles, so at worst a few
+  are fetched twice.
+- **Storage:** profiles whole in `raw.player_profiles` (versioned by content hash, like
+  games); `core.players.country_code` parsed from the link, `profile_checked_at` set on
+  every check, so unknown or closed accounts (404 / 410) are checked once, not retried.
+  An odd answer for one profile is logged and recorded as checked; an outage stops the
+  batch (retried later), keeping what was checked.
+- **Fetched once:** countries are self-declared and can change, but aren't refreshed yet.
+- Country names: a static table of ISO 3166-1 codes plus Chess.com's own (`XE` England,
+  `XS` Scotland, `XX` International, ...); an unknown code shows as itself.
+- `GET .../stats/countries`: per country, results over all games, accuracy over analysed
+  ones, and coverage (how many games have a country yet, how many aren't checked yet).
+
+### Alternatives
+- **A button, like "Analyse all":** the user decides when, but new opponents stay unknown.
+- **One job per opponent:** parallel workers would hit Chess.com's rate limit.
+- **One long job:** blocks a worker (see above).
+- **pycountry for names:** a dependency for one lookup table.
+
+### Consequences
+- (+) Countries appear without any action, newest opponents first.
+- (−) The first run makes ~2,400 requests; results fill in over ~20 minutes.
+- (−) With ~1 game per opponent, small countries have too few games to mean much; the
+  dashboard filters by a minimum number of games.

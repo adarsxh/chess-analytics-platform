@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from chess_analytics.config import Settings
 from chess_analytics.engine.base import Engine, EngineError
 from chess_analytics.engine.stockfish import StockfishEngine
-from chess_analytics.ingestion.base import GameSource, PlayerNotFoundError
+from chess_analytics.ingestion.base import GameSource, PlayerNotFoundError, SourceUnavailableError
 from chess_analytics.ingestion.chesscom.client import ChessComClient
 from chess_analytics.services.analyse import (
     ANALYSE_JOB_TYPE,
@@ -27,6 +27,7 @@ from chess_analytics.services.analyse import (
     queue_all_for_analysis,
     queue_latest_for_analysis,
 )
+from chess_analytics.services.enrich import ENRICH_JOB_TYPE, enrich_opponents, queue_enrichment
 from chess_analytics.services.sync import SYNC_JOB_TYPE, SyncSummary, sync_player
 
 log = structlog.get_logger(__name__)
@@ -137,6 +138,31 @@ def handle_analyse_player(
         raise PermanentJobError(f"player not found: {username}")
 
 
+def handle_enrich_players(
+    payload: Mapping[str, Any],
+    *,
+    session_factory: sessionmaker[Session],
+    source_factory: SourceFactory,
+) -> None:
+    """One batch of opponent profiles (ADR-033); queues the next batch while any remain."""
+    platform, username = payload.get("platform"), payload.get("username")
+    if not platform or not username:
+        raise PermanentJobError(f"invalid enrich_players payload: {dict(payload)}")
+    with source_factory(platform) as source:
+        try:
+            result = enrich_opponents(
+                platform=platform, username=username, source=source,
+                session_factory=session_factory,
+            )  # fmt: skip
+        except SourceUnavailableError as exc:
+            raise RetryableJobError(f"profiles unavailable: {exc}") from exc
+    if result is None:
+        raise PermanentJobError(f"player not found: {username}")
+    if result.more:
+        queue_enrichment(session_factory, platform=platform, username=username,
+                         continuation=True)  # fmt: skip
+
+
 def queue_auto_analysis(
     summary: SyncSummary,
     *,
@@ -155,6 +181,21 @@ def queue_auto_analysis(
         log.warning("auto_analysis_skipped", player_id=summary.player_id, exc_info=True)
 
 
+def after_sync(
+    summary: SyncSummary,
+    *,
+    latest: int,
+    session_factory: sessionmaker[Session],
+    engines: EngineHolder,
+) -> None:
+    """Background work a successful sync starts: analysis of the newest games, then the
+    profiles (countries) of new opponents (ADR-033), queued after them at the same priority."""
+    queue_auto_analysis(summary, latest=latest, session_factory=session_factory,
+                        engines=engines)  # fmt: skip
+    queue_enrichment(session_factory, platform=summary.platform, username=summary.username,
+                     continuation=False)  # fmt: skip
+
+
 def build_handlers(
     settings: Settings, session_factory: sessionmaker[Session], engines: EngineHolder
 ) -> dict[str, Handler]:
@@ -166,12 +207,8 @@ def build_handlers(
         return ChessComClient.from_settings(settings)
 
     def on_synced(summary: SyncSummary) -> None:
-        queue_auto_analysis(
-            summary,
-            latest=settings.auto_analyse_latest_n,
-            session_factory=session_factory,
-            engines=engines,
-        )
+        after_sync(summary, latest=settings.auto_analyse_latest_n,
+                   session_factory=session_factory, engines=engines)  # fmt: skip
 
     return {
         SYNC_JOB_TYPE: lambda payload: handle_sync_player(
@@ -185,6 +222,9 @@ def build_handlers(
         ),
         ANALYSE_PLAYER_JOB_TYPE: lambda payload: handle_analyse_player(
             payload, session_factory=session_factory, engines=engines
+        ),
+        ENRICH_JOB_TYPE: lambda payload: handle_enrich_players(
+            payload, session_factory=session_factory, source_factory=source_factory
         ),
     }
 

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from chess_analytics.storage.schema import OPS, Base, IdMixin, TimestampsMixin, one_of
 
-JOB_TYPES = ("sync_player", "analyse_game", "analyse_player")
+JOB_TYPES = ("sync_player", "analyse_game", "analyse_player", "enrich_players")
 # cancelled: a queued job someone withdrew before it ran (e.g. "Stop" on a bulk analysis).
 JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
 ACTIVE_JOB_STATUSES = ("queued", "running")

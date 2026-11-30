@@ -24,6 +24,7 @@ from chess_analytics.analytics.accuracy import (
     ACCURACY_SCALE,
     HARMONIC_FLOOR,
 )
+from chess_analytics.analytics.countries import country_name
 from chess_analytics.classification.moves import CP_CLAMP, WIN_CURVE_SLOPE
 
 # Chess.com names every variation ("Scotch Game 3...d6"): 660 names over 2,400 games. The
@@ -567,6 +568,55 @@ FROM per_game GROUP BY reached
             {"clock": bucket, **_record(by_reached.get(bucket == "time_trouble", empty))}
             for bucket in tm.CLOCK_BUCKETS
         ]
+
+    # -------------------------------------------------------- opponent countries ---
+
+    def countries(self, player_id: int, filters: Filters = ALL_GAMES) -> dict[str, Any]:
+        """Results (all games) and accuracy (analysed games) by the opponent's country
+        (ADR-033), most played first. Countries come from opponents' profiles, fetched in
+        the background, so `coverage` says how many games have one yet."""
+        cte, params = self._player_games(player_id, filters)
+        rows = self._session.execute(
+            text(f"""
+WITH {cte}
+SELECT m.game_id, m.outcome, p.country_code, p.profile_checked_at IS NOT NULL AS checked
+FROM player_games AS m
+JOIN core.game_players AS opp ON opp.game_id = m.game_id AND opp.color <> m.color
+JOIN core.players AS p ON p.id = opp.player_id
+"""),
+            params,
+        ).all()
+        country_of = {row.game_id: row.country_code for row in rows if row.country_code}
+        quality = self.game_quality(player_id, filters)["games"]
+        by_country: dict[str, list[str]] = {}
+        for row in rows:
+            if row.country_code:
+                by_country.setdefault(row.country_code, []).append(row.outcome)
+        result = []
+        for code, outcomes in by_country.items():
+            analysed = [g for g in quality if country_of.get(g["game_id"]) == code]
+            record = _Record(
+                games=len(outcomes),
+                wins=outcomes.count("win"),
+                draws=outcomes.count("draw"),
+                losses=outcomes.count("loss"),
+            )
+            result.append({
+                "country_code": code,
+                "country": country_name(code),
+                **_record(record),
+                "analysed_games": len(analysed),
+                **_summary(analysed),
+            })  # fmt: skip
+        result.sort(key=lambda r: (-r["games"], r["country"]))
+        return {
+            "coverage": {
+                "games": len(rows),
+                "with_country": len(country_of),
+                "not_checked_yet": sum(1 for row in rows if not row.checked),
+            },
+            "countries": result,
+        }
 
 
 @dataclass(frozen=True, slots=True)

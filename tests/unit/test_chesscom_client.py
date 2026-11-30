@@ -91,6 +91,24 @@ def test_impossible_usernames_never_reach_the_network(rec: Recorder, username: s
     assert rec.requests == []
 
 
+def test_get_profile_keeps_the_whole_payload(rec: Recorder) -> None:
+    body = {"username": "Someone", "country": "https://api.chess.test/pub/country/IN",
+            "joined": 1700000000}  # fmt: skip
+    client = rec.client(lambda r: httpx2.Response(200, json=body))
+
+    profile = client.get_profile("SomeOne")
+
+    assert (profile.platform, profile.username, profile.payload) == ("chesscom", "SomeOne", body)
+    assert str(rec.requests[0].url) == f"{BASE}/player/someone"
+
+
+@pytest.mark.parametrize("status", [404, 410])  # unknown, or Gone
+def test_unknown_or_closed_profile_is_not_found(rec: Recorder, status: int) -> None:
+    client = rec.client(lambda r: httpx2.Response(status, json={"message": "gone"}))
+    with pytest.raises(PlayerNotFoundError):
+        client.get_profile("ghost")
+
+
 # ----------------------------------------------------------------- archives ---
 
 

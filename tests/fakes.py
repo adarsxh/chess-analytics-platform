@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import chess
 
@@ -16,8 +17,10 @@ from chess_analytics.ingestion.base import (
     ArchiveFetchResult,
     ArchiveRef,
     PlayerNotFoundError,
+    SourceError,
     SourceGame,
     SourcePlayer,
+    SourceProfile,
     SourceUnavailableError,
 )
 
@@ -33,10 +36,22 @@ class FakeGameSource:
     games: dict[str, tuple[SourceGame, ...]] = field(default_factory=dict)  # key: archive url
     fetched: list[str] = field(default_factory=list)  # archive urls, in request order
     failing_urls: set[str] = field(default_factory=set)  # these archives raise on fetch
+    profiles: dict[str, dict[str, Any]] = field(default_factory=dict)  # lower-case username
+    profile_errors: dict[str, SourceError] = field(default_factory=dict)  # raised instead
+    profiles_fetched: list[str] = field(default_factory=list)  # usernames, in request order
 
     def get_player(self, username: str) -> SourcePlayer:
         try:
             return self.players[username.lower()]
+        except KeyError:
+            raise PlayerNotFoundError(username) from None
+
+    def get_profile(self, username: str) -> SourceProfile:
+        self.profiles_fetched.append(username)
+        if username.lower() in self.profile_errors:
+            raise self.profile_errors[username.lower()]
+        try:
+            return SourceProfile(self.platform, username, self.profiles[username.lower()])
         except KeyError:
             raise PlayerNotFoundError(username) from None
 

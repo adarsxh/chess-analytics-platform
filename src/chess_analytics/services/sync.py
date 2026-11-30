@@ -54,6 +54,7 @@ class SyncSummary:
     run_id: int
     player_id: int
     username: str
+    platform: str
     status: str = "running"
     archives_checked: int = 0
     archives_not_modified: int = 0
@@ -92,7 +93,10 @@ def sync_player(
         raw = RawRepository(session)
         run = raw.start_run(player_id=player.id, mode=mode)
         etags = {} if full_refresh else raw.latest_etags(player.id)
-        summary = SyncSummary(run_id=run.id, player_id=player.id, username=profile.username)
+        summary = SyncSummary(
+            run_id=run.id, player_id=player.id, username=profile.username,
+            platform=source.platform,
+        )  # fmt: skip
 
     bound = log.bind(run_id=summary.run_id, username=summary.username, mode=mode)
     bound.info("sync_started", known_etags=len(etags))

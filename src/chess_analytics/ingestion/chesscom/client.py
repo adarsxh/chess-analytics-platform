@@ -34,6 +34,7 @@ from chess_analytics.ingestion.base import (
     SourceError,
     SourceGame,
     SourcePlayer,
+    SourceProfile,
     SourceUnavailableError,
 )
 
@@ -147,6 +148,14 @@ class ChessComClient:
             )
         except (KeyError, TypeError) as exc:
             raise SourceError(f"unexpected profile response from {url}: {exc!r}") from exc
+
+    def get_profile(self, username: str) -> SourceProfile:
+        url = f"/player/{_path_username(username)}"
+        response = self._get(url)
+        if response.status_code == 410:  # "Gone" (closed accounts may answer it): like unknown
+            raise PlayerNotFoundError(username)
+        data = self._json(response, url, not_found=PlayerNotFoundError(username))
+        return SourceProfile(platform=PLATFORM, username=username, payload=data)
 
     def list_archives(self, username: str) -> list[ArchiveRef]:
         url = f"/player/{_path_username(username)}/games/archives"
