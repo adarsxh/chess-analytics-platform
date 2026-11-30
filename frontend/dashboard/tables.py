@@ -110,6 +110,27 @@ def opponents_frame(rows: list[dict[str, Any]]) -> pd.DataFrame:
     return frame
 
 
+def flag(code: str) -> str:
+    """The flag emoji of an ISO country code (two "regional indicator" letters). Chess.com's
+    own codes (XE England, XX International) have none: a white flag instead."""
+    if code.startswith("X"):
+        return "🏳️"
+    return "".join(chr(0x1F1E6 + ord(letter) - ord("A")) for letter in code)
+
+
+def countries_frame(rows: list[dict[str, Any]], *, min_games: int) -> pd.DataFrame:
+    """One row per country with at least `min_games` games, most played first."""
+    columns = ["country_code", "country", "games", "wins", "draws", "losses", "score_percent",
+               "analysed_games", "accuracy", "blunders_per_game"]  # fmt: skip
+    frame = pd.DataFrame(rows, columns=columns)
+    frame = frame[frame["games"] >= min_games].copy()
+    frame["country"] = [f"{flag(c)} {name}" for c, name in
+                        zip(frame["country_code"], frame["country"], strict=True)]  # fmt: skip
+    for column in ("score_percent", "accuracy", "blunders_per_game"):
+        frame[column] = pd.to_numeric(frame[column])
+    return frame.reset_index(drop=True)
+
+
 EVAL_CLAMP = 10  # pawns; beyond this the game is decided and the chart would flatten
 LABEL_SYMBOLS = {"blunder": "??", "mistake": "?", "inaccuracy": "?!", "best": "★",
                  "excellent": "!", "good": "", "forced": "□"}  # fmt: skip
