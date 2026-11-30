@@ -359,6 +359,31 @@ class TimeManagement(BaseModel):
     games: list[TimeTroubleRecord] = Field(description="All timed games, analysed or not")
 
 
+class CountryCoverage(BaseModel):
+    games: int = Field(description="Games matching the filters")
+    with_country: int = Field(description="Of which the opponent's country is known")
+    not_checked_yet: int = Field(
+        description="Of which the opponent's profile hasn't been fetched yet (it is, in the "
+        "background after each sync); the rest have no country (closed account, none set)"
+    )
+
+
+class CountryStats(QualitySummary):
+    country_code: str = Field(description="ISO 3166-1 alpha-2, or Chess.com's own (XE England)")
+    country: str = Field(description="English name")
+    games: int
+    wins: int
+    draws: int
+    losses: int
+    score_percent: Decimal | None
+    analysed_games: int = Field(description="The accuracy and error rates cover these")
+
+
+class Countries(BaseModel):
+    coverage: CountryCoverage
+    countries: list[CountryStats] = Field(description="Most played first")
+
+
 class AccuracyStats(BaseModel):
     coverage: Coverage
     summary: QualitySummary

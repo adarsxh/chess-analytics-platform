@@ -18,6 +18,7 @@
 ```
  ┌─────────────────────────── raw ───────────────────────────┐
  │ ingestion_runs ──1:N──▶ archive_fetches ──1:N──▶ raw_games │
+ │ player_profiles (player_id → core.players)                 │
  └───────┬───────────────────────────────────────────┬───────┘
          │ player_id                                 │ raw_game_id (lineage)
  ┌───────▼─────────────────── core ──────────────────▼─────────────────────────┐
@@ -105,6 +106,20 @@ Index: `(player_id, archive_month, fetched_at)` to find the latest ETag.
 `UNIQUE (platform, platform_game_id, content_hash)`.
 **Current version** of a game = the row with the highest `last_seen_at`.
 
+**`raw.player_profiles`**: one row per distinct version of a player's profile payload
+(ADR-033), fetched for opponents' countries. Same versioning as `raw_games`.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint PK | |
+| player_id | bigint FK → core.players | Whose profile |
+| content_hash | text | SHA-256 of canonical JSON |
+| payload | jsonb | The profile exactly as received |
+| first_fetched_at, last_seen_at | timestamptz | As in `raw_games` |
+
+`UNIQUE (player_id, content_hash)`. Unknown and closed accounts (404 / 410) store nothing
+here; `core.players.profile_checked_at` records that they were checked.
+
 ### 4.2 `core`
 
 **`core.players`**: a chess identity on a platform (not an application user).
@@ -116,6 +131,8 @@ Index: `(player_id, archive_month, fetched_at)` to find the latest ETag.
 | platform_uuid | text, nullable | Stable identity from game data; null until first game seen |
 | platform_player_id | bigint, nullable | Chess.com profile's numeric `player_id` (not present in games) |
 | username | text | Mutable; stored as received |
+| country_code | text, nullable | From the profile (ADR-033): ISO 3166-1 alpha-2 or Chess.com's own (`XE` England); self-declared. `CHECK ~ '^[A-Z]{2}$'` |
+| profile_checked_at | timestamptz, nullable | When the profile was last checked; NULL = not yet. Checked with NULL country = closed account or none set |
 | created_at, updated_at | timestamptz | |
 
 `UNIQUE (platform, platform_uuid)`; index `(platform, lower(username))`; partial `UNIQUE (platform,
@@ -264,7 +281,7 @@ the label CHECK was added in migration 0004.
 | Column | Type | Notes |
 |---|---|---|
 | id | bigint PK | |
-| job_type | text | `sync_player` \| `analyse_game` \| `analyse_player` (ADR-028) |
+| job_type | text | `sync_player` \| `analyse_game` \| `analyse_player` (ADR-028) \| `enrich_players` (ADR-033) |
 | payload | jsonb | Job parameters |
 | status | text | `queued` \| `running` \| `succeeded` \| `failed` \| `cancelled` (withdrawn while queued, ADR-028) |
 | priority | smallint | Lower runs first: 100 on demand, 200 auto-analysis after a sync, 300 bulk ("Analyse all") |
@@ -319,6 +336,13 @@ PR. Each test asserts the **specific named constraint** that must fire.
 **Needs processing:** a game whose current raw version ≠ `games.raw_game_id`, or whose
 `games.parser_version` < the current parser version. This is derived by query, not by a flag.
 
+**Opponent countries** (`enrich_players` job, ADR-033): queued after every sync (deduplicated,
+priority 200, after the auto-analysis). One batch checks up to 100 opponents whose profile was
+never checked, newest game first, one request at a time; each profile is committed as it is
+checked (raw payload + `core.players.country_code`, `profile_checked_at`). While some remain,
+the batch queues the next one. The first run covers the history (~2,400 requests, ~25 jobs);
+later runs only new opponents.
+
 **Re-analysis with a new engine:** insert a new `analysis_configs` row and enqueue
 `analyse_game` per game. New `game_analyses` rows are created; old ones remain for comparison.
 
@@ -335,16 +359,9 @@ PR. Each test asserts the **specific named constraint** that must fire.
   insufficient, timevsinsufficient, agreed, 50move.
 - `If-None-Match` with the ETag returns 304; `Last-Modified` is unreliable.
 
-## 8. Planned evolution (not in V1)
+## 8. Planned evolution
 
 - MultiPV ≥ 2 for "only move" detection: a new config only; `pv_rank` already exists.
-- **Player profiles and country (V2)**, for country-wise analysis. Country exists only on
-  the profile endpoint (`"country": ".../pub/country/IN"`), never in game data, so it needs
-  one profile request per player. Planned shape: a low-priority, deduplicated
-  `enrich_player` job; whole profile payloads kept in a new `raw.player_profiles` table
-  (versioned by content hash, like `raw_games`); `core.players.country_code` parsed from
-  the URL. Cost: ~2,400 requests once for the current history, then only new opponents.
-  Caveats: country is self-declared and mutable; closed accounts return 404 (unknown).
 - Own opening classification (cross-platform): a derived, versioned addition.
 - `users` and a user ↔ tracked player relationship (V4).
 - Parquet/DuckDB/Delta exports of `core` and `analysis` (V6).

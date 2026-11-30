@@ -3,7 +3,8 @@
 CI must never call the real Chess.com (decision D4), so the e2e stack points the worker
 here instead. It serves synthetic data from chesscom_fixture.json and behaves like the
 real API where our code depends on it:
-- GET /pub/player/{username}                → profile, or 404
+- GET /pub/player/{username}                → profile (the player's or an opponent's), or
+  404 (opponent_two has none: like a closed account)
 - GET /pub/player/{username}/games/archives → list of archive URLs
 - GET /pub/player/{username}/games/YYYY/MM  → games, with an ETag; 304 on If-None-Match
 
@@ -18,6 +19,7 @@ from pathlib import Path
 
 FIXTURE = json.loads((Path(__file__).parent / "chesscom_fixture.json").read_text())
 PLAYER = FIXTURE["profile"]["username"]
+OPPONENTS = FIXTURE["opponent_profiles"]
 ARCHIVE = re.compile(rf"^/pub/player/{PLAYER}/games/(\d{{4}}/\d{{2}})$")
 
 
@@ -28,6 +30,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"status": "ok"})
         if path == f"/pub/player/{PLAYER}":
             return self._json(200, FIXTURE["profile"])
+        if path.removeprefix("/pub/player/") in OPPONENTS:
+            return self._json(200, OPPONENTS[path.removeprefix("/pub/player/")])
         if path == f"/pub/player/{PLAYER}/games/archives":
             return self._json(200, {"archives": FIXTURE["archives"]})
         match = ARCHIVE.match(path)

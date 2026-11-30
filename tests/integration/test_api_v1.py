@@ -29,6 +29,7 @@ from chess_analytics.services.analyse import analyse_game, queue_all_for_analysi
 from chess_analytics.storage.models.core import Game
 from chess_analytics.storage.repositories.core import CoreRepository
 from chess_analytics.storage.repositories.players import PlayerRepository
+from chess_analytics.storage.repositories.queries import GameQueries
 from tests.fakes import FakeEngine
 
 from .factories import make_parsed_game, make_raw_game, store_game
@@ -479,6 +480,21 @@ def test_stats_time(client: TestClient, session_factory) -> None:
         ]
         == 0
     )
+
+
+def test_stats_countries(client: TestClient, session_factory) -> None:
+    add_game(session_factory, minutes_ago=1)
+    add_game(session_factory, minutes_ago=2)
+    with session_factory.begin() as session:
+        opponent = GameQueries(session).find_player(platform="chesscom", username="opp1").id
+        PlayerRepository(session).set_profile(opponent, country_code="XE")
+
+    body = client.get("/api/v1/players/adarsxh1/stats/countries").json()
+
+    assert body["coverage"] == {"games": 2, "with_country": 1, "not_checked_yet": 1}
+    (england,) = body["countries"]
+    assert (england["country_code"], england["country"], england["games"]) == ("XE", "England", 1)
+    assert england["score_percent"] == "100.0"
 
 
 def test_business_endpoints_are_versioned_health_is_not(client: TestClient) -> None:

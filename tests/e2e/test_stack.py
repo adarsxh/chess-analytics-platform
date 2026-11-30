@@ -102,6 +102,22 @@ def test_analyse_all_through_the_worker(api: httpx2.Client) -> None:
     assert api.delete(f"/api/v1/players/{PLAYER}/analysis").json() == {"cancelled": 0}
 
 
+def test_opponent_countries_are_fetched_after_the_sync(api: httpx2.Client) -> None:
+    # The sync queued an enrich_players job: opponent_one has a profile (India),
+    # opponent_two answers 404 (checked, no country).
+    deadline = time.monotonic() + 60
+    while True:
+        body = api.get(f"/api/v1/players/{PLAYER}/stats/countries").json()
+        if body["coverage"]["not_checked_yet"] == 0:
+            break
+        assert time.monotonic() < deadline, f"profiles still not fetched: {body}"
+        time.sleep(0.5)
+    assert body["coverage"] == {"games": 2, "with_country": 1, "not_checked_yet": 0}
+    assert [(c["country_code"], c["country"], c["games"]) for c in body["countries"]] == [
+        ("IN", "India", 1)
+    ]
+
+
 def test_second_sync_is_idempotent(api: httpx2.Client) -> None:
     job = wait_for_job(api, request_sync(api, PLAYER))  # stub answers 304 this time
     assert job["status"] == "succeeded", job

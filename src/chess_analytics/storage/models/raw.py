@@ -87,3 +87,21 @@ class RawGame(IdMixin, Base):
     # The only mutable column: bumped when this exact version is fetched again.
     # Current version of a game = highest last_seen_at.
     last_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class PlayerProfile(IdMixin, Base):
+    """One distinct version of a player's profile payload (for their country, ADR-033).
+    Like raw_games: payloads are never modified; fetching the same version again bumps
+    last_seen_at. Unknown and closed accounts store nothing here (see core.players)."""
+
+    __tablename__ = "player_profiles"
+    __table_args__ = (
+        UniqueConstraint("player_id", "content_hash"),
+        {"schema": RAW},
+    )
+
+    player_id: Mapped[int] = mapped_column(ForeignKey("core.players.id", ondelete="RESTRICT"))
+    content_hash: Mapped[str]  # SHA-256 of canonical (sorted-keys) JSON
+    payload: Mapped[dict[str, Any]]
+    first_fetched_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())

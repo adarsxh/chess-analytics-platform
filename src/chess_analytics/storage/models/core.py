@@ -49,6 +49,7 @@ class Player(IdMixin, TimestampsMixin, Base):
             unique=True,
             postgresql_where=text("platform_uuid IS NULL"),
         ),
+        CheckConstraint("country_code ~ '^[A-Z]{2}$'", name="country_code_two_letters"),
         {"schema": CORE},
     )
 
@@ -56,6 +57,10 @@ class Player(IdMixin, TimestampsMixin, Base):
     platform_uuid: Mapped[str | None]  # stable identity; learned from the first game seen
     platform_player_id: Mapped[int | None] = mapped_column(BigInteger)  # profile's numeric id
     username: Mapped[str]  # mutable, stored as received
+    # From the platform profile (ADR-033): self-declared, may change. NULL with a
+    # profile_checked_at means checked but none (closed account, no country set).
+    country_code: Mapped[str | None]
+    profile_checked_at: Mapped[datetime | None]
 
 
 class TrackedPlayer(Base):

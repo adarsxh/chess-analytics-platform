@@ -263,3 +263,13 @@ def test_fixed_value_sets_are_enforced(
 ) -> None:
     with violates(session, constraint):
         make_game(session, **factory_kwargs)
+
+
+def test_country_codes_are_two_upper_case_letters(session: Session) -> None:
+    from .factories import make_player
+
+    make_player(session, country_code="IN")
+    with violates(session, "ck_players_country_code_two_letters"):
+        make_player(session, country_code="in")
+    with violates(session, "ck_players_country_code_two_letters"):
+        make_player(session, country_code="IND")

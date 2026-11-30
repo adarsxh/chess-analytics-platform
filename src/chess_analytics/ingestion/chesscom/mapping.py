@@ -15,6 +15,7 @@ Strict (decision P4-a): any inconsistency raises InvalidGameError; unsupported r
 raise UnsupportedGameError (decision P1-b, ADR-006).
 """
 
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
@@ -193,3 +194,20 @@ def _accuracy(value: Any) -> Decimal | None:
     if not 0 <= accuracy <= 100:
         raise InvalidGameError(f"accuracy out of range: {value!r}")
     return accuracy
+
+
+# ---------------------------------------------------------------- profiles ---
+
+# A profile's country is a link: "https://api.chess.com/pub/country/IN". Codes are ISO
+# 3166-1 alpha-2, plus Chess.com's own for regions without one (XE England, XS Scotland,
+# XW Wales, XX International, ...), all two upper-case letters.
+_COUNTRY_URL = re.compile(r"/country/([A-Z]{2})$")
+
+
+def profile_country(payload: Mapping[str, Any]) -> str | None:
+    """The two-letter country code of a Chess.com profile, or None if absent or unusual."""
+    url = payload.get("country")
+    if not isinstance(url, str):
+        return None
+    match = _COUNTRY_URL.search(url)
+    return match[1] if match else None

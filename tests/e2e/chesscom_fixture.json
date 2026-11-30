@@ -4,6 +4,14 @@
     "player_id": 1001,
     "status": "basic"
   },
+  "opponent_profiles": {
+    "opponent_one": {
+      "username": "opponent_one",
+      "player_id": 1002,
+      "country": "https://api.chess.com/pub/country/IN",
+      "status": "basic"
+    }
+  },
   "archives": [
     "http://chesscom-stub:8080/pub/player/e2e_player/games/2026/10"
   ],

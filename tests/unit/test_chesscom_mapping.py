@@ -166,3 +166,33 @@ def test_missing_field_is_invalid_not_a_crash() -> None:
     del game["end_time"]
     with pytest.raises(InvalidGameError, match="malformed"):
         to_parsed_game(game)
+
+
+# ---------------------------------------------------------------- profiles ---
+
+
+@pytest.mark.parametrize(
+    ("country", "code"),
+    [
+        ("https://api.chess.com/pub/country/IN", "IN"),
+        ("https://api.chess.com/pub/country/XE", "XE"),  # Chess.com's own: England
+        ("https://api.chess.com/pub/country/in", None),  # not the documented shape
+        ("https://api.chess.com/pub/country/IND", None),
+        ("", None),
+        (None, None),
+        (42, None),
+    ],
+)
+def test_profile_country_is_the_code_at_the_end_of_the_link(country, code) -> None:
+    from chess_analytics.ingestion.chesscom.mapping import profile_country
+
+    assert profile_country({"country": country}) == code
+    assert profile_country({}) is None
+
+
+def test_country_names_fall_back_to_the_code() -> None:
+    from chess_analytics.analytics.countries import country_name
+
+    assert country_name("IN") == "India"
+    assert country_name("XE") == "England"
+    assert country_name("QZ") == "QZ"

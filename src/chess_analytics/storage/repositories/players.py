@@ -6,7 +6,7 @@ Chess.com, a numeric `player_id`. So a player first found by username is stored 
 *placeholder* (platform_uuid NULL); parsing their games later fills in the uuid.
 """
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -134,3 +134,34 @@ class PlayerRepository:
                 raise
             return existing
         return player
+
+    # ------------------------------------------------------------ profiles ---
+
+    def opponents_without_profile(
+        self, player_id: int, *, limit: int | None = None
+    ) -> list[tuple[int, str]]:
+        """(id, username) of the player's opponents whose profile was never checked, most
+        recent game first: a sync's new opponents come first, then history backwards."""
+        rows = self._session.execute(
+            text("""
+SELECT p.id, p.username
+FROM core.game_players AS me
+JOIN core.game_players AS o ON o.game_id = me.game_id AND o.color <> me.color
+JOIN core.games AS g ON g.id = me.game_id
+JOIN core.players AS p ON p.id = o.player_id
+WHERE me.player_id = :player_id AND p.profile_checked_at IS NULL
+GROUP BY p.id, p.username
+ORDER BY max(g.end_time) DESC, p.id
+LIMIT :limit
+"""),
+            {"player_id": player_id, "limit": limit},
+        )
+        return [(row.id, row.username) for row in rows]
+
+    def set_profile(self, player_id: int, *, country_code: str | None) -> None:
+        """Record a profile check: its country (None: closed account or none set)."""
+        self._session.execute(
+            update(Player)
+            .where(Player.id == player_id)
+            .values(country_code=country_code, profile_checked_at=func.now())
+        )

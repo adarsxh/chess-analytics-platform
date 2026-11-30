@@ -14,6 +14,7 @@ from chess_analytics.engine.base import EngineError
 from chess_analytics.ingestion.base import ArchiveRef, SourceGame, SourcePlayer
 from chess_analytics.services.sync import SyncSummary, request_sync
 from chess_analytics.storage.models.analysis import GameAnalysis
+from chess_analytics.storage.models.core import Player
 from chess_analytics.storage.models.ops import Job
 from chess_analytics.storage.models.raw import RawGame
 from chess_analytics.storage.repositories.jobs import JobRepository
@@ -275,8 +276,29 @@ def test_auto_analysis_survives_an_engine_that_cannot_start(session_factory) -> 
     def cannot_start():
         raise EngineError("cannot start engine 'stockfish': not found")
 
-    summary = SyncSummary(run_id=1, player_id=1, username="someone", status="succeeded")
+    summary = SyncSummary(run_id=1, player_id=1, username="someone", platform="chesscom",
+                          status="succeeded")  # fmt: skip
     queue_auto_analysis(summary, latest=20, session_factory=session_factory,
                         engines=EngineHolder(cannot_start))  # fmt: skip
     with session_factory() as session:
         assert session.scalars(select(Job)).all() == []
+
+
+def test_after_a_sync_analysis_then_opponent_profiles_are_queued(session_factory) -> None:
+    from chess_analytics.worker.handlers import after_sync
+
+    from .factories import store_game
+
+    store_game(session_factory)
+    with session_factory() as session:
+        me = session.scalars(select(Player).where(Player.username == "WhitePlayer")).one()
+    summary = SyncSummary(run_id=1, player_id=me.id, username="WhitePlayer", platform="chesscom",
+                          status="succeeded")  # fmt: skip
+
+    after_sync(summary, latest=20, session_factory=session_factory,
+               engines=EngineHolder(FakeEngine))  # fmt: skip
+
+    with session_factory() as session:
+        queued = [(j.job_type, j.dedup_key) for j in session.scalars(select(Job).order_by(Job.id))]
+    assert queued[-1] == ("enrich_players", "enrich:chesscom:whiteplayer")
+    assert [job_type for job_type, _ in queued[:-1]] == ["analyse_game"]

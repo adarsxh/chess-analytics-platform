@@ -1,4 +1,4 @@
-"""The `raw` layer: ingestion runs, the archive fetch log and raw game versions.
+"""The `raw` layer: ingestion runs, the archive fetch log, raw game and profile versions.
 
 DATA_MODEL.md §4.1 and §6 ("Sync a player"), ADR-015. Rules this module implements:
 - raw payloads are append-only: a changed game becomes a new row, never an update;
@@ -20,7 +20,7 @@ from sqlalchemy import func, literal_column, select
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.orm import Session
 
-from chess_analytics.storage.models.raw import ArchiveFetch, IngestionRun, RawGame
+from chess_analytics.storage.models.raw import ArchiveFetch, IngestionRun, PlayerProfile, RawGame
 
 
 def content_hash(payload: Mapping[str, Any]) -> str:
@@ -153,3 +153,16 @@ class RawRepository:
         fetch.new_versions_stored = inserted
         self._session.flush()
         return StoreResult(new_versions=inserted, seen_again=len(rows) - inserted)
+
+    def store_profile(self, player_id: int, payload: Mapping[str, Any]) -> bool:
+        """Store a version of a player's profile; True if it was new. Like games: the same
+        version again only bumps last_seen_at."""
+        statement = (
+            insert(PlayerProfile)
+            .values(player_id=player_id, content_hash=content_hash(payload), payload=payload)
+            .on_conflict_do_update(
+                index_elements=["player_id", "content_hash"], set_={"last_seen_at": func.now()}
+            )
+            .returning(literal_column("xmax = 0"))  # inserted, not updated (see store_games)
+        )
+        return bool(self._session.execute(statement).scalar_one())

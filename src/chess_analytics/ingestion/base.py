@@ -25,6 +25,15 @@ class SourcePlayer:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceProfile:
+    """A player's whole profile exactly as received (the raw layer keeps it untouched)."""
+
+    platform: str
+    username: str  # as requested
+    payload: dict[str, Any] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class ArchiveRef:
     """One monthly archive of a player's games."""
 
@@ -99,6 +108,11 @@ class GameSource(Protocol):
 
     def get_player(self, username: str) -> SourcePlayer:
         """Look up a player's profile. Raises PlayerNotFoundError."""
+        ...
+
+    def get_profile(self, username: str) -> SourceProfile:
+        """The player's full profile payload (e.g. for their country). Raises
+        PlayerNotFoundError for unknown and closed accounts."""
         ...
 
     def list_archives(self, username: str) -> list[ArchiveRef]:
