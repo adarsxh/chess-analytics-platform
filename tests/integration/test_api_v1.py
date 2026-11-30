@@ -16,7 +16,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from chess_analytics.analytics.accuracy import game_accuracy
 from chess_analytics.api.app import create_app
 from chess_analytics.api.dependencies import get_session_factory
-from chess_analytics.domain.game import Color, GameResult, Outcome, ParsedPlayer, TimeClass
+from chess_analytics.domain.game import (
+    Color,
+    GameResult,
+    Outcome,
+    ParsedMove,
+    ParsedPlayer,
+    TimeClass,
+)
 from chess_analytics.engine.base import EngineError
 from chess_analytics.services.analyse import analyse_game, queue_all_for_analysis
 from chess_analytics.storage.models.core import Game
@@ -375,7 +382,15 @@ def test_invalid_stats_filters_are_422(client: TestClient, session_factory, quer
 
 @pytest.mark.parametrize(
     "view",
-    ["overview", "rating-history", "openings", "accuracy", "accuracy-by-month", "weaknesses"],
+    [
+        "overview",
+        "rating-history",
+        "openings",
+        "accuracy",
+        "accuracy-by-month",
+        "weaknesses",
+        "time",
+    ],  # fmt: skip
 )
 def test_stats_of_an_unknown_player_are_404(client: TestClient, view: str) -> None:
     assert client.get(f"/api/v1/players/nobody_here/stats/{view}").status_code == 404
@@ -442,6 +457,28 @@ def test_stats_weaknesses(client: TestClient, session_factory) -> None:
         1, 1, "100.0",
     )  # fmt: skip
     assert sum(r["games"] for r in body["by_opponent"]) == 1
+
+
+def test_stats_time(client: TestClient, session_factory) -> None:
+    analysed = add_game(session_factory, minutes_ago=1)  # 1 s per move, never short of time
+    # 9 minutes on my first move: 50 s left, under 10 % of 10 minutes.
+    slow = (ParsedMove(1, "e4", "e2e4", "fen-1", 50_000, 550_000),)
+    add_game(session_factory, minutes_ago=2, moves=slow)
+    analyse_game(analysed, engine=FakeEngine(), session_factory=session_factory)
+
+    body = client.get("/api/v1/players/adarsxh1/stats/time").json()
+
+    assert body["coverage"] == {"analysed_games": 1, "total_games": 2, "percent": "50.0"}
+    assert [r["clock"] for r in body["by_clock"]] == ["enough_time", "time_trouble"]
+    assert [r["moves"] for r in body["by_clock"]] == [1, 0]
+    assert [r["moves"] for r in body["by_think_time"]] == [1, 0, 0, 0, 0]
+    assert [r["games"] for r in body["games"]] == [1, 1]  # the slow game reached it
+    assert (
+        client.get("/api/v1/players/adarsxh1/stats/time?time_class=daily").json()["coverage"][
+            "total_games"
+        ]
+        == 0
+    )
 
 
 def test_business_endpoints_are_versioned_health_is_not(client: TestClient) -> None:

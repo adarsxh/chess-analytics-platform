@@ -7,6 +7,7 @@ it. Tests override only the fields they are about, which keeps each test focused
 import uuid
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -22,9 +23,11 @@ from chess_analytics.domain.game import (
     ParsedPlayer,
     TimeClass,
 )
+from chess_analytics.engine.base import EngineIdentity, EngineResult, EngineSettings, Score
 from chess_analytics.storage.models.analysis import AnalysisConfig, GameAnalysis
 from chess_analytics.storage.models.core import Game, Player
 from chess_analytics.storage.models.raw import ArchiveFetch, IngestionRun, RawGame
+from chess_analytics.storage.repositories.analysis import AnalysisRepository
 from chess_analytics.storage.repositories.core import CoreRepository
 
 START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
@@ -173,6 +176,25 @@ def store_game(session_factory: sessionmaker[Session], **overrides: Any) -> int:
         raw = make_raw_game(session)
         parsed = make_parsed_game(**({"moves": FOOLS_MATE} | overrides))
         return CoreRepository(session).save_game(parsed, raw_game_id=raw.id, parser_version=1)
+
+
+def store_analysis(
+    session_factory: sessionmaker[Session], game_id: int, scores: list[Score],
+    labels: list[tuple[str, str]],
+) -> None:  # fmt: skip
+    """A succeeded analysis: evaluations for plies 0..n (White's view) and (label, win-%
+    loss) for plies 1..n, as if a fake engine and the classifier had run."""
+    with session_factory.begin() as session:
+        repo = AnalysisRepository(session)
+        config = repo.get_or_create_config(EngineIdentity("fake", "1"),
+                                           EngineSettings(nodes_per_position=1000))  # fmt: skip
+        analysis_id = repo.mark_running(game_id, config.id, session.get(Game, game_id).moves_hash)
+        repo.save_evaluations(
+            analysis_id, [EngineResult(score, "a2a3", ("a2a3",), 1, 1) for score in scores]
+        )
+        repo.save_classifications(
+            analysis_id, 1, [(ply, lab, Decimal(loss)) for ply, (lab, loss) in enumerate(labels, 1)]
+        )
 
 
 @contextmanager

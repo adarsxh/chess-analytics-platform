@@ -9,7 +9,8 @@ blunders and mistakes) through an API and a dashboard.
 > **Status:** V1 complete. Chess.com ingestion, processing into a clean model, background
 > jobs, an HTTP API, Stockfish analysis with move classification and accuracy, and a
 > Streamlit dashboard (Phases 1–7). V2 in progress: Phase 8 (dashboard pages) and
-> Phases 9–11 ("Analyse all", accuracy by month, weaknesses) done; see the roadmap.
+> Phases 9–12 ("Analyse all", accuracy by month, weaknesses, time management) done; see
+> the roadmap.
 
 ## Architecture at a glance
 
@@ -145,6 +146,7 @@ versioned under `/api/v1`; `/health` and `/health/ready` are not.
 | GET | `/api/v1/players/{username}/stats/accuracy` | Accuracy and errors per analysed game, with coverage |
 | GET | `/api/v1/players/{username}/stats/accuracy-by-month` | Accuracy and errors per calendar month (UTC), with each month's coverage |
 | GET | `/api/v1/players/{username}/stats/weaknesses` | Error rates by game phase and by position, results and accuracy by opponent strength |
+| GET | `/api/v1/players/{username}/stats/time` | Error rates by clock left and by think time, results of games that reached time trouble |
 | POST | `/api/v1/games/{game_id}/analysis` | Queue a Stockfish analysis → `202` + job (duplicates return the same job) |
 | GET | `/api/v1/games/{game_id}/analysis` | Evaluation of every position and a label for every move (`404` until analysed) |
 | POST | `/api/v1/players/{username}/analysis` | "Analyse all": queue every game not yet analysed, behind other work → `202` + job |
@@ -162,7 +164,9 @@ sidebar; they apply to every page. **Statistics** pages: *Overview* (headline nu
 results by time class and colour, rating history), *Openings* (results per opening, as White
 and as Black) and *Accuracy* (accuracy, error rates by month, where errors happen (game phase, winning
 or losing, opponent strength) and per analysed game, with how many
-games are analysed, and *Analyse all* / *Stop* for the older games, with live progress).
+games are analysed, and *Analyse all* / *Stop* for the older games, with live progress)
+and *Time* (games that reached time trouble and the score in them; error rates by clock
+left and by time spent on the move; timed games only).
 **Games**: the player's games; select one to open it. **Game**: both sides'
 accuracy, the evaluation over the game with errors marked, every move with its label, and
 an *Analyse* button for games outside the latest 20. *Sync from Chess.com* in the sidebar

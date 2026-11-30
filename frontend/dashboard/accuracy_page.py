@@ -4,18 +4,21 @@ import altair as alt
 import streamlit as st
 
 from dashboard import analyse_all
-from dashboard.stats import MONTH_YEAR, load, time_axis
+from dashboard.stats import (
+    ERROR_COLORS,
+    MONTH_YEAR,
+    errors_per_100_chart,
+    load,
+    time_axis,
+)
 from dashboard.tables import (
     ERROR_KINDS,
     PHASES,
     POSITIONS,
     accuracy_frame,
-    errors_per_100_frame,
     monthly_frame,
     opponents_frame,
 )
-
-ERROR_COLORS = alt.Scale(domain=ERROR_KINDS, range=["#e3b341", "#e07b39", "#c4524a"])
 
 
 def render() -> None:
@@ -159,28 +162,6 @@ def _weaknesses(weaknesses: dict) -> None:
             "accuracy": st.column_config.NumberColumn("Accuracy", format="%.1f %%"),
             "blunders_per_game": st.column_config.NumberColumn("Blunders / game", format="%.2f"),
         },
-    )
-
-
-def errors_per_100_chart(rows: list[dict], key: str, order: list[str], title: str) -> alt.Chart:
-    frame = errors_per_100_frame(rows, key)
-    return (
-        alt.Chart(frame)
-        .mark_bar()
-        .encode(
-            x=alt.X(f"{key}:N", sort=order, title=None, axis=alt.Axis(labelAngle=0)),
-            xOffset=alt.XOffset("kind:N", sort=ERROR_KINDS),
-            y=alt.Y("per_100:Q", title="Per 100 moves"),
-            color=alt.Color("kind:N", title=None, sort=ERROR_KINDS, scale=ERROR_COLORS),
-            tooltip=[
-                alt.Tooltip(f"{key}:N", title=key.capitalize()),
-                alt.Tooltip("kind:N", title="Error"),
-                alt.Tooltip("per_100:Q", title="Per 100 moves"),
-                alt.Tooltip("moves:Q", title="Your moves"),
-                alt.Tooltip("accuracy:Q", title="Accuracy %"),
-            ],
-        )
-        .properties(title=title)
     )
 
 

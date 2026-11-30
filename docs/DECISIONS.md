@@ -1030,3 +1030,38 @@ check the SQL against); `GET .../stats/weaknesses` takes the usual filters.
 - (−) Error rates by position are lopsided by construction: lost win chance can't be large
   in a lost position, so "losing" shows few errors. The dashboard says so.
 - (−) Pre-game ratings are an estimate (Glicko is not exactly zero-sum).
+
+## ADR-031: Time management: time trouble and think time
+
+- **Status:** Accepted · **Date:** 2026-12-01
+
+### Context
+V2 asks how the clock relates to a player's errors and results. Real data first: 2,405 of
+the main user's 2,447 games are 10|0 rapid, no increment; 7 % of games ever drop under 60 s.
+The blunder rate rises steadily with time spent on a move (2.6 % under 2 s, 11.7 % at 30 s+).
+
+### Decision
+Definitions live in `analytics/time_management.py` (Python reference functions, which the
+tests check the SQL against); `GET .../stats/time` takes the usual filters.
+- **Clock before a move** = clock after it + time spent − the increment it earned.
+- **Time trouble**: a move made with under 10 % of the starting clock (60 s in 10|0, 18 s
+  in 3|0); the increment is ignored. Compared in integers so SQL and Python agree exactly.
+- **Think time** buckets: < 2 s, 2–5, 5–15, 15–30, 30 s+ (upper bounds exclusive).
+- A **game reached time trouble** if the player's clock after any of their moves was under
+  the threshold, or they ran out of time (`timeout`, `timevsinsufficient`).
+- Moves: analysed, non-forced, as for accuracy, with error rates per 100 moves. Games: all
+  timed games. **Daily games are left out**: each move has a fresh allowance.
+- The dashboard gets a *Time* page; the shared grouped-bar chart moves to `stats.py`.
+
+### Alternatives
+- **A fixed number of seconds (30 s / 60 s):** means very different things in bullet and
+  rapid; a share of the starting clock works for every time control.
+- **Clock curve vs opponent, results on time per time class:** offered, not chosen for now.
+
+### Consequences
+- (+) Shows whether time trouble costs results (real data: 29 % score in games that reach
+  it, 52 % in the others) and how think time goes with errors.
+- (−) Think time and errors are correlated, not causal: hard positions take longer. The
+  dashboard says so.
+- (−) In time trouble games are often decided, so lost win chance (our error measure) is
+  small there; error rates look lower than they "feel".

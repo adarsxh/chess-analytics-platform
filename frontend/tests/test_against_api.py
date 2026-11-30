@@ -51,7 +51,13 @@ def accuracy_script() -> None:
     accuracy_page.render()
 
 
-def test_openings_and_accuracy_pages_render_real_responses() -> None:
+def time_script() -> None:
+    from dashboard import time_page
+
+    time_page.render()
+
+
+def test_openings_accuracy_and_time_pages_render_real_responses() -> None:
     openings = AppTest.from_function(openings_script, default_timeout=30)
     openings.session_state["username"] = PLAYER
     openings.run()
@@ -65,6 +71,12 @@ def test_openings_and_accuracy_pages_render_real_responses() -> None:
     assert "Covers 2 of 2 games" in accuracy.caption[0].value
     assert len(accuracy.get("vega_lite_chart")) == 5  # by month x2, by phase/position, per game
     assert len(accuracy.dataframe) == 1  # by opponent strength
+
+    time = AppTest.from_function(time_script, default_timeout=30)
+    time.session_state["username"] = PLAYER
+    time.run()
+    assert not time.exception and not time.error and not time.warning
+    assert len(time.get("vega_lite_chart")) == 2  # by clock left, by think time
 
 
 def games_script() -> None:
