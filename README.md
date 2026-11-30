@@ -28,11 +28,36 @@ talks to the backend only over HTTP.
 | Version | Focus |
 |---|---|
 | V1 | Chess.com ingestion, Stockfish analysis, basic dashboard |
-| V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), deeper openings (Phases 8–15) |
+| V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), studying your own positions on a board, deeper openings (Phases 8–16) |
 | V3 | Multiple platforms through additional ingestion adapters |
 | V4 | User accounts, auth, user-specific analytics, background processing |
 | V5 | Cloud deployment, managed DB, scalable workers, monitoring |
 | V6 | Airflow orchestration, data quality, Parquet/Delta analytics |
+
+**V2, still to come:**
+
+- **Phase 13 – Opponent countries:** results by the opponent's country (from Chess.com
+  profiles; plan in DATA_MODEL.md §8).
+- **Phase 14 – MultiPV 2:** the engine's second-best move too, so a position with only
+  one good move can be recognised (Great / Brilliant moves, and how hard a position was).
+- **Phase 15 – Study your positions** (requested 2026-12-01). Long thinks that still end in
+  a blunder are the positions most worth studying: the player saw that the position was
+  critical but didn't solve it. The flow:
+  1. On a chart segment, e.g. *Time → By time spent on the move → 30 s + → Blunder*, click
+     it (any bucket × label: think time, clock left, phase, position).
+  2. A list opens: every such move with its game, date, opponent, move number, the move
+     played, time spent and win chance lost.
+  3. Clicking a row opens the game on a chessboard at the position *before* that move: the
+     move played and the engine's best move drawn as arrows, the engine's line, and
+     back / forward through the game to replay and rethink it.
+
+  Everything needed is already stored (time spent per move, labels, best move and line per
+  position). After Phase 14 so the same screen can show how hard the position was (was
+  there only one good move?) and the board is built once for Great / Brilliant moves too.
+  Technically: an API endpoint listing moves by bucket and label; a clickable chart
+  (Streamlit chart selections); the Game page opened at a ply; the board drawn as SVG with
+  python-chess (arrows built in), so no custom JavaScript component.
+- **Phase 16 – Deeper openings:** opening statistics beyond Chess.com's names.
 
 ## Development setup
 
