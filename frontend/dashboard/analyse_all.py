@@ -1,5 +1,8 @@
 """ "Analyse all" (ADR-028): analysis coverage, and buttons to start or stop the backlog.
 
+Coverage counts games analysed with the current engine settings (ADR-034): after the
+settings change, "Analyse all" re-analyses the history with them.
+
 Only the 20 newest games are analysed after a sync; the rest of the history costs real
 compute (≈40 s per game per worker), so it runs only when asked for, behind every other
 job, and can be stopped at any time. While it runs, the panel refreshes itself every few
@@ -12,7 +15,7 @@ from dashboard import session
 from dashboard.api import ApiError
 
 POLL_SECONDS = 5
-SECONDS_PER_GAME = 40  # one worker, Stockfish at 300k nodes per position (ADR-023)
+SECONDS_PER_GAME = 80  # one worker, Stockfish at 600k nodes, two lines (ADR-034)
 
 
 def render(username: str) -> None:
@@ -41,14 +44,15 @@ def _active(progress: dict) -> bool:
 def _bar(progress: dict) -> None:
     analysed, total = progress["analysed_games"], progress["total_games"]
     share = analysed / total if total else 0.0
-    st.progress(share, text=f"{analysed:,} of {total:,} games analysed ({share:.0%})")
+    st.progress(share, text=f"{analysed:,} of {total:,} games analysed with the current engine "
+                f"settings ({share:.0%})")  # fmt: skip
 
 
 def _idle(username: str, progress: dict) -> None:
     _bar(progress)
     remaining = progress["total_games"] - progress["analysed_games"]
     if remaining <= 0:
-        st.caption("Every game is analysed.")
+        st.caption("Every game is analysed with the current engine settings.")
         return
     hours = remaining * SECONDS_PER_GAME / 3600
     if st.button(
@@ -63,7 +67,8 @@ def _idle(username: str, progress: dict) -> None:
             return
         st.rerun()
     st.caption(
-        f"Only analysed games count in accuracy and errors. ≈{SECONDS_PER_GAME} s per game per "
+        f"Only analysed games count in accuracy and errors; games analysed with older engine "
+        f"settings still count, but have no Great moves. ≈{SECONDS_PER_GAME} s per game per "
         "worker; new games after a sync and games you open are still analysed first."
     )
 

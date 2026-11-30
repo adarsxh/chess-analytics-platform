@@ -9,8 +9,9 @@ from dashboard.api import ApiError, NotFound
 from dashboard.stats import LABEL_COLORS
 from dashboard.tables import eval_frame, moves_frame
 
-ERRORS = ["inaccuracy", "mistake", "blunder"]
-ERROR_COLORS = alt.Scale(domain=ERRORS, range=[LABEL_COLORS[label] for label in ERRORS])
+# Marked on the evaluation chart: Great moves and errors (ADR-034).
+MARKED = ["great", "inaccuracy", "mistake", "blunder"]
+MARK_COLORS = alt.Scale(domain=MARKED, range=[LABEL_COLORS[label] for label in MARKED])
 
 
 def render() -> None:
@@ -106,7 +107,7 @@ def _evaluation(analysis: dict, initial_fen: str) -> None:
     st.subheader("Evaluation")
     evals = eval_frame(analysis["positions"], initial_fen)
     moves = moves_frame(analysis["moves"], initial_fen)
-    errors = moves[moves["label"].isin(["inaccuracy", "mistake", "blunder"])].merge(evals, on="ply")
+    marked = moves[moves["label"].isin(MARKED)].merge(evals, on="ply")
     line = (
         alt.Chart(evals)
         .mark_area(line=True, opacity=0.25)
@@ -117,18 +118,21 @@ def _evaluation(analysis: dict, initial_fen: str) -> None:
         )
     )
     marks = (
-        alt.Chart(errors)
+        alt.Chart(marked)
         .mark_point(filled=True, size=90)
         .encode(
             x="ply:Q",
             y="pawns:Q",
-            color=alt.Color("label:N", scale=ERROR_COLORS, title=None),
+            color=alt.Color("label:N", scale=MARK_COLORS, title=None),
             shape=alt.Shape("color:N", title="Played by"),
             tooltip=["move", "san", "label", alt.Tooltip("win_loss:Q", title="win % lost")],
         )
     )
     st.altair_chart(line + marks, width="stretch")
-    st.caption("Above 0 White is better. Capped at ±10 pawns; mate is shown as ±10.")
+    st.caption(
+        "Above 0 White is better. Capped at ±10 pawns; mate is shown as ±10. Great (!!): the "
+        "only good move, found; it needs the current engine settings (two engine lines)."
+    )
 
 
 def _moves(analysis: dict, initial_fen: str) -> None:
