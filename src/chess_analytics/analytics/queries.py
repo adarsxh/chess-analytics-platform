@@ -1,4 +1,4 @@
-"""Player analytics, computed with SQL at read time (ADR-008, ADR-026).
+"""Player analytics, computed with SQL at read time (ADR-008, ADR-026, ADR-029–031).
 
 Deliberately PostgreSQL: CTEs, GROUPING SETS, DISTINCT ON, FILTER and regular expressions
 keep each statistic one readable query. Nothing here is stored; every number is derived
@@ -16,6 +16,7 @@ from typing import Any, Literal
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from chess_analytics.analytics import time_management as tm
 from chess_analytics.analytics import weaknesses as weak
 from chess_analytics.analytics.accuracy import (
     ACCURACY_DECAY,
@@ -110,7 +111,8 @@ class PlayerAnalytics:
         cte = f"""
 player_games AS (
     SELECT g.id AS game_id, g.end_time, g.time_class, g.rated, g.ply_count, g.initial_fen,
-           g.moves_hash, gp.color, gp.outcome, gp.rating_after, gp.source_accuracy
+           g.moves_hash, g.base_seconds, g.increment_seconds, gp.color, gp.outcome,
+           gp.result_code, gp.rating_after, gp.source_accuracy
     FROM core.game_players AS gp
     JOIN core.games AS g ON g.id = gp.game_id
     WHERE gp.player_id = :player_id{where}
@@ -426,6 +428,118 @@ WHERE p.rating_before IS NOT NULL AND m.rating_after IS NOT NULL
                 **_summary(analysed),
             })  # fmt: skip
         return result
+
+    # -------------------------------------------------------- time management ---
+
+    def time_management(self, player_id: int, filters: Filters = ALL_GAMES) -> dict[str, Any]:
+        """How the clock relates to errors (ADR-031, definitions in
+        analytics/time_management.py): the player's analysed moves by clock left and by
+        think time, and timed games by whether they reached time trouble. Daily games are
+        left out: they have no single clock."""
+        cte, params = self._player_games(player_id, filters)
+        params |= {"trouble_percent": tm.TIME_TROUBLE_PERCENT}
+        think_cases = []
+        for i, (name, upper) in enumerate(tm.THINK_TIME_BUCKETS):
+            if upper is None:
+                think_cases.append(f"ELSE '{name}'")
+            else:
+                think_cases.append(f"WHEN time_spent_ms < :think_{i} THEN '{name}'")
+                params[f"think_{i}"] = upper * 1000
+        rows = self._session.execute(
+            text(f"""
+WITH {cte},
+{_CHOSEN_ANALYSES},
+player_moves AS (
+    SELECT l.game_id, mc.label, m.base_seconds, gm.time_spent_ms,
+           greatest(0, least(100, :acc_scale * exp(-:acc_decay * mc.eval_loss) + :acc_offset))
+               AS accuracy,
+           -- The clock when the player started thinking (increment earned taken back off).
+           gm.clock_ms + gm.time_spent_ms - coalesce(m.increment_seconds, 0) * 1000
+               AS clock_before
+    FROM labelled AS l
+    JOIN player_games AS m ON m.game_id = l.game_id
+    JOIN analysis.move_classifications AS mc
+      ON mc.game_analysis_id = l.analysis_id AND mc.classifier_version = l.classifier_version
+    JOIN core.game_moves AS gm ON gm.game_id = l.game_id AND gm.ply = mc.ply
+    WHERE ((mc.ply % 2 = 1) = (split_part(m.initial_fen, ' ', 2) = 'w')) = (m.color = 'white')
+      AND mc.label <> 'forced'
+      AND m.time_class <> 'daily' AND m.base_seconds IS NOT NULL
+      AND gm.clock_ms IS NOT NULL AND gm.time_spent_ms IS NOT NULL
+),
+bucketed AS (
+    SELECT game_id, label, accuracy,
+           -- bigint: milliseconds × 100 overflows an integer for long time controls
+           CASE WHEN clock_before::bigint * 100 < :trouble_percent * base_seconds::bigint * 1000
+                THEN 'time_trouble' ELSE 'enough_time' END AS clock,
+           CASE {" ".join(think_cases)} END AS think_time
+    FROM player_moves
+)
+SELECT GROUPING(clock) = 0 AS by_clock, GROUPING(think_time) = 0 AS by_think_time,
+       coalesce(clock, think_time) AS bucket,
+       count(*) AS moves, count(DISTINCT game_id) AS games,
+       count(*) FILTER (WHERE label = 'inaccuracy') AS inaccuracies,
+       count(*) FILTER (WHERE label = 'mistake') AS mistakes,
+       count(*) FILTER (WHERE label = 'blunder') AS blunders,
+       round(((avg(accuracy) + count(*) / sum(1 / greatest(accuracy, :harmonic_floor))) / 2
+             )::numeric, 1) AS accuracy
+FROM bucketed
+GROUP BY GROUPING SETS ((clock), (think_time), ())
+"""),
+            params
+            | {
+                "acc_scale": ACCURACY_SCALE,
+                "acc_decay": ACCURACY_DECAY,
+                "acc_offset": ACCURACY_OFFSET,
+                "harmonic_floor": HARMONIC_FLOOR,
+            },  # fmt: skip
+        ).all()
+        by_clock = {r.bucket: r for r in rows if r.by_clock}
+        by_think = {r.bucket: r for r in rows if r.by_think_time}
+        everything = next((r for r in rows if not (r.by_clock or r.by_think_time)), None)
+        games = self._time_trouble_games(cte, params)
+        timed = sum(row["games"] for row in games)
+        return {
+            "coverage": _coverage(everything.games if everything else 0, timed),
+            "by_clock": [_move_bucket("clock", b, by_clock.get(b)) for b in tm.CLOCK_BUCKETS],
+            "by_think_time": [
+                _move_bucket("think_time", name, by_think.get(name))
+                for name, _ in tm.THINK_TIME_BUCKETS
+            ],
+            "games": games,
+        }
+
+    def _time_trouble_games(self, cte: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        """Results of the timed games that reached time trouble, and of the others."""
+        rows = self._session.execute(
+            text(f"""
+WITH {cte},
+per_game AS (
+    SELECT m.outcome,
+           coalesce(bool_or(gm.clock_ms::bigint * 100
+                            < :trouble_percent * m.base_seconds::bigint * 1000), false)
+               OR m.result_code = ANY(:out_of_time) AS reached
+    FROM player_games AS m
+    -- The player's own moves; a game they never moved in still counts (e.g. lost on time).
+    LEFT JOIN core.game_moves AS gm
+      ON gm.game_id = m.game_id
+     AND ((gm.ply % 2 = 1) = (split_part(m.initial_fen, ' ', 2) = 'w')) = (m.color = 'white')
+    WHERE m.time_class <> 'daily' AND m.base_seconds IS NOT NULL
+    GROUP BY m.game_id, m.outcome, m.result_code
+)
+SELECT reached, count(*) AS games,
+       count(*) FILTER (WHERE outcome = 'win') AS wins,
+       count(*) FILTER (WHERE outcome = 'draw') AS draws,
+       count(*) FILTER (WHERE outcome = 'loss') AS losses
+FROM per_game GROUP BY reached
+"""),
+            params | {"out_of_time": list(tm.OUT_OF_TIME)},
+        ).all()
+        by_reached = {row.reached: row for row in rows}
+        empty = _Record(games=0, wins=0, draws=0, losses=0)
+        return [
+            {"clock": bucket, **_record(by_reached.get(bucket == "time_trouble", empty))}
+            for bucket in tm.CLOCK_BUCKETS
+        ]
 
 
 @dataclass(frozen=True, slots=True)

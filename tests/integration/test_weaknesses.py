@@ -11,11 +11,10 @@ from chess_analytics.analytics import weaknesses as weak
 from chess_analytics.analytics.accuracy import game_accuracy
 from chess_analytics.analytics.queries import Filters, PlayerAnalytics
 from chess_analytics.domain.game import Color, GameResult, Outcome, ParsedMove, ParsedPlayer
-from chess_analytics.engine.base import EngineIdentity, EngineResult, EngineSettings, Score
-from chess_analytics.storage.models.core import Game
-from chess_analytics.storage.repositories.analysis import AnalysisRepository
+from chess_analytics.engine.base import Score
 from chess_analytics.storage.repositories.queries import GameQueries
 
+from .factories import store_analysis as analyse
 from .factories import store_game
 
 pytestmark = pytest.mark.integration
@@ -58,21 +57,6 @@ def store(session_factory, *, boards: list[str], me_white=True, me_rating=1500,
         result=GameResult.WHITE_WIN,
         end_time=datetime(2026, 10, 1, 12, tzinfo=UTC) + timedelta(days=day),
     )
-
-
-def analyse(session_factory, game_id: int, scores: list[Score], labels: list[tuple[str, str]]):
-    """Evaluations for plies 0..n (White's view) and (label, win-% loss) for plies 1..n."""
-    with session_factory.begin() as session:
-        repo = AnalysisRepository(session)
-        config = repo.get_or_create_config(EngineIdentity("fake", "1"),
-                                           EngineSettings(nodes_per_position=1000))  # fmt: skip
-        analysis_id = repo.mark_running(game_id, config.id, session.get(Game, game_id).moves_hash)
-        repo.save_evaluations(
-            analysis_id, [EngineResult(score, "a2a3", ("a2a3",), 1, 1) for score in scores]
-        )
-        repo.save_classifications(
-            analysis_id, 1, [(ply, lab, Decimal(loss)) for ply, (lab, loss) in enumerate(labels, 1)]
-        )
 
 
 def expected_buckets(games) -> tuple[dict, dict]:

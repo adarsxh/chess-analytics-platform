@@ -1,4 +1,4 @@
-"""The statistics pages (Overview, Openings, Accuracy), run by AppTest against a fake API.
+"""The statistics pages (Overview, Openings, Accuracy, Time), run by AppTest against a fake API.
 
 The Overview is the default page, so it runs through the real app.py (sidebar included);
 the other pages run on their own via AppTest.from_function.
@@ -60,6 +60,26 @@ STATS = {
             for b in ("much_lower", "lower", "similar", "higher", "much_higher")
         ],
     },
+    "time": {
+        "coverage": {"analysed_games": 1, "total_games": 2, "percent": "50.0"},
+        "by_clock": [
+            {"clock": b, "moves": n, "accuracy": "80.0", "inaccuracies_per_100": "4.0",
+             "mistakes_per_100": "0.0", "blunders_per_100": "4.0"}
+            for b, n in (("enough_time", 25), ("time_trouble", 5))
+        ],
+        "by_think_time": [
+            {"think_time": b, "moves": n, "accuracy": "80.0", "inaccuracies_per_100": "4.0",
+             "mistakes_per_100": "0.0", "blunders_per_100": "4.0"}
+            for b, n in (("under_2s", 10), ("2_to_5s", 10), ("5_to_15s", 10), ("15_to_30s", 0),
+                         ("30s_plus", 0))
+        ],
+        "games": [
+            {"clock": "enough_time", "games": 1, "wins": 1, "draws": 0, "losses": 0,
+             "score_percent": "100.0"},
+            {"clock": "time_trouble", "games": 1, "wins": 0, "draws": 0, "losses": 1,
+             "score_percent": "0.0"},
+        ],
+    },
 }  # fmt: skip
 
 
@@ -75,6 +95,7 @@ class FakeApi:
         self.known, self.calls = known, []
         self.overview = STATS["overview"]
         self.progress, self.posted = IDLE, []
+        self.stats_override: dict = {}
 
     def analysis_progress(self, username: str) -> dict:
         return self.progress
@@ -93,7 +114,9 @@ class FakeApi:
         self.calls.append((username, view, params))
         if username not in self.known:
             raise NotFound(f"player {username!r} not found")
-        return self.overview if view == "overview" else STATS[view]
+        if view == "overview":
+            return self.overview
+        return self.stats_override.get(view, STATS[view])
 
 
 @pytest.fixture
@@ -116,6 +139,12 @@ def accuracy_script() -> None:
     accuracy_page.render()
 
 
+def time_script() -> None:
+    from dashboard import time_page
+
+    time_page.render()
+
+
 def run(username: str = "", page=None, **state) -> AppTest:
     """The whole app (Overview) by default, or one page function on its own."""
     if page is None:
@@ -132,8 +161,8 @@ def views(api: FakeApi) -> set[str]:
     return {view for _, view, _ in api.calls}
 
 
-ALL_PAGES = pytest.mark.parametrize("page", [None, openings_script, accuracy_script],
-                                    ids=["overview", "openings", "accuracy"])  # fmt: skip
+ALL_PAGES = pytest.mark.parametrize("page", [None, openings_script, accuracy_script, time_script],
+                                    ids=["overview", "openings", "accuracy", "time"])  # fmt: skip
 
 
 @ALL_PAGES
@@ -213,6 +242,46 @@ def test_accuracy_page_shows_error_rates_and_games(fake_api: FakeApi) -> None:
     assert views(fake_api) == {"overview", "accuracy", "accuracy-by-month", "weaknesses"}
 
 
+def test_time_page_shows_time_trouble_and_errors_by_clock(fake_api: FakeApi) -> None:
+    app = run("me", page=time_script)
+    assert not app.exception
+    assert app.header[0].value == "Time · me"
+    assert {m.label: m.value for m in app.metric} == {
+        "Games in time trouble": "1 (50%)", "Score in those games": "0.0 %",
+        "Score in the others": "100.0 %",
+    }  # fmt: skip
+    assert [s.value for s in app.subheader] == ["Errors and the clock"]
+    assert len(app.get("vega_lite_chart")) == 2
+    assert "5 of 30 moves were made in time trouble" in app.caption[1].value
+    assert views(fake_api) == {"overview", "time"}
+
+
+def test_time_page_without_timed_or_analysed_games(fake_api: FakeApi) -> None:
+    timed = STATS["time"]
+    fake_api.stats_override = {"time": {**timed, "coverage": {**timed["coverage"],
+                                                              "analysed_games": 0}}}  # fmt: skip
+    app = run("me", page=time_script)
+    assert "No analysed timed games yet." in [c.value for c in app.caption]
+    assert len(app.get("vega_lite_chart")) == 0
+
+    fake_api.stats_override = {"time": {**timed, "coverage": {
+        "analysed_games": 0, "total_games": 0, "percent": None}}}  # fmt: skip
+    st.cache_data.clear()  # responses are cached per view and filters
+    app = run("me", page=time_script)
+    assert app.info[0].value.startswith("No timed games match these filters")
+
+
+def test_time_charts_use_readable_bucket_labels_in_order() -> None:
+    from dashboard.stats import errors_per_100_chart
+    from dashboard.tables import THINK_TIMES
+
+    spec = errors_per_100_chart(STATS["time"]["by_think_time"], "think_time", list(THINK_TIMES),
+                                "By time spent", labels=THINK_TIMES).to_dict()  # fmt: skip
+    assert spec["encoding"]["x"]["sort"] == ["< 2 s", "2–5 s", "5–15 s", "15–30 s", "30 s +"]
+    values = {row["think_time"] for row in spec["datasets"][spec["data"]["name"]]}
+    assert values == set(THINK_TIMES.values())
+
+
 def test_analyse_all_starts_shows_progress_and_stops(fake_api: FakeApi) -> None:
     app = run("me", page=accuracy_script)
     assert app.get("progress")[0].proto.text == "1 of 2 games analysed (50%)"
@@ -258,7 +327,7 @@ def test_monthly_charts_show_months_with_analysed_games_only() -> None:
 
 
 def test_error_rate_charts_keep_every_bucket_in_order() -> None:
-    from dashboard.accuracy_page import errors_per_100_chart
+    from dashboard.stats import errors_per_100_chart
     from dashboard.tables import PHASES, errors_per_100_frame
 
     rows = STATS["weaknesses"]["by_phase"]
@@ -277,7 +346,7 @@ def test_sidebar_groups_statistics_and_games() -> None:
 
     assert {section: [p.title for p in pages]
             for section, pages in navigation.SECTIONS.items()} == {
-        "Statistics": ["Overview", "Openings", "Accuracy"],
+        "Statistics": ["Overview", "Openings", "Accuracy", "Time"],
         "Games": ["Games", "Game"],
     }  # fmt: skip
 

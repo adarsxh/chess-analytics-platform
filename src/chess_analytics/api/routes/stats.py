@@ -1,5 +1,5 @@
 """Player statistics (ADR-026): results, rating history, openings, accuracy (per game and
-per month), weaknesses (ADR-030).
+per month), weaknesses (ADR-030), time management (ADR-031).
 
 Every endpoint takes the same filters, so a dashboard showing several of them describes
 one consistent set of games. Accuracy and error statistics include their coverage: how
@@ -21,6 +21,7 @@ from chess_analytics.api.schemas import (
     OverviewStats,
     RatingPoint,
     TimeClass,
+    TimeManagement,
     Weaknesses,
 )
 from chess_analytics.storage.repositories.queries import GameQueries
@@ -129,3 +130,17 @@ def weaknesses(
     moves because the buckets differ in size; opponent bands are per game."""
     player_id = _player_id(session, username, platform)
     return Weaknesses(**PlayerAnalytics(session).weaknesses(player_id, filters))
+
+
+@router.get(
+    "/time",
+    response_model=TimeManagement,
+    summary="Errors by clock left and by think time, and results of games in time trouble",
+)
+def time_management(
+    username: Username, session: SessionDep, filters: FiltersDep,
+    platform: PlatformParam = "chesscom",
+) -> TimeManagement:  # fmt: skip
+    """Timed games only (daily games have no single clock). Definitions: ADR-031."""
+    player_id = _player_id(session, username, platform)
+    return TimeManagement(**PlayerAnalytics(session).time_management(player_id, filters))

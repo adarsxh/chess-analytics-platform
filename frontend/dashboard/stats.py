@@ -12,9 +12,10 @@ import streamlit as st
 
 from dashboard import session
 from dashboard.api import ApiError, NotFound
-from dashboard.tables import OUTCOMES
+from dashboard.tables import ERROR_KINDS, OUTCOMES, errors_per_100_frame
 
 OUTCOME_COLORS = alt.Scale(domain=OUTCOMES, range=["#4c9a5b", "#9e9e9e", "#c4524a"])
+ERROR_COLORS = alt.Scale(domain=ERROR_KINDS, range=["#e3b341", "#e07b39", "#c4524a"])
 # Month and short year ("Jul '25") on ticks at the start of a month: the default labels name
 # the year only at January, so a lone "July" doesn't say which year it is. Over a short range
 # the ticks fall inside a month and show the day instead ("10 Nov"), not "Nov '26" repeated.
@@ -64,3 +65,32 @@ def load(title: str, *views: str) -> Loaded | None:
         st.info("No games match these filters.")
         return None
     return Loaded(selected.username, fetched)
+
+
+def errors_per_100_chart(
+    rows: list[dict], key: str, order: list[str], title: str, *, labels: dict | None = None
+) -> alt.Chart:
+    """Grouped bars: inaccuracies, mistakes and blunders per 100 moves in each bucket.
+    `labels` renames bucket values for display (e.g. "under_2s" → "< 2 s")."""
+    frame = errors_per_100_frame(rows, key)
+    if labels is not None:
+        frame[key] = frame[key].map(labels)
+        order = [labels[name] for name in order]
+    return (
+        alt.Chart(frame)
+        .mark_bar()
+        .encode(
+            x=alt.X(f"{key}:N", sort=order, title=None, axis=alt.Axis(labelAngle=0)),
+            xOffset=alt.XOffset("kind:N", sort=ERROR_KINDS),
+            y=alt.Y("per_100:Q", title="Per 100 moves"),
+            color=alt.Color("kind:N", title=None, sort=ERROR_KINDS, scale=ERROR_COLORS),
+            tooltip=[
+                alt.Tooltip(f"{key}:N", title=key.replace("_", " ").capitalize()),
+                alt.Tooltip("kind:N", title="Error"),
+                alt.Tooltip("per_100:Q", title="Per 100 moves"),
+                alt.Tooltip("moves:Q", title="Your moves"),
+                alt.Tooltip("accuracy:Q", title="Accuracy %"),
+            ],
+        )
+        .properties(title=title)
+    )

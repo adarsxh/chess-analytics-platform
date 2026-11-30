@@ -70,6 +70,11 @@ BANDS = {
     "much_higher": "25+ higher",
 }
 
+# Time management (ADR-031): API bucket names → display labels, in display order.
+CLOCK = {"enough_time": "Enough time", "time_trouble": "Time trouble"}
+THINK_TIMES = {"under_2s": "< 2 s", "2_to_5s": "2–5 s", "5_to_15s": "5–15 s",
+               "15_to_30s": "15–30 s", "30s_plus": "30 s +"}  # fmt: skip
+
 
 def errors_per_100_frame(rows: list[dict[str, Any]], key: str) -> pd.DataFrame:
     """One row per (bucket, error kind) with its rate per 100 moves, for grouped bars.

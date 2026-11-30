@@ -323,6 +323,37 @@ class Weaknesses(BaseModel):
     by_opponent: list[OpponentQuality]
 
 
+class ClockQuality(MoveBucket):
+    clock: Literal["enough_time", "time_trouble"] = Field(
+        description="Clock before the move: time trouble is under 10 % of the starting clock"
+    )
+
+
+class ThinkTimeQuality(MoveBucket):
+    think_time: Literal["under_2s", "2_to_5s", "5_to_15s", "15_to_30s", "30s_plus"] = Field(
+        description="Time spent on the move"
+    )
+
+
+class TimeTroubleRecord(BaseModel):
+    clock: Literal["enough_time", "time_trouble"] = Field(
+        description="time_trouble: the player's clock fell under 10 % of the starting clock "
+        "after one of their moves, or they ran out of time"
+    )
+    games: int
+    wins: int
+    draws: int
+    losses: int
+    score_percent: Decimal | None
+
+
+class TimeManagement(BaseModel):
+    coverage: Coverage = Field(description="Timed games (daily left out) and how many analysed")
+    by_clock: list[ClockQuality]
+    by_think_time: list[ThinkTimeQuality]
+    games: list[TimeTroubleRecord] = Field(description="All timed games, analysed or not")
+
+
 class AccuracyStats(BaseModel):
     coverage: Coverage
     summary: QualitySummary
