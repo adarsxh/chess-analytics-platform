@@ -88,5 +88,17 @@ def test_settings_are_built_from_configuration(make_settings, stockfish_path: st
     settings = make_settings(
         engine_path=stockfish_path, engine_nodes_per_position=5_000, engine_hash_mb=8
     )
-    with StockfishEngine.from_settings(settings) as engine:
-        assert engine.settings == EngineSettings(nodes_per_position=5_000, hash_mb=8)
+    with StockfishEngine.from_settings(settings) as engine:  # MultiPV 2 by default (ADR-034)
+        assert engine.settings == EngineSettings(nodes_per_position=5_000, hash_mb=8, multipv=2)
+
+
+def test_multipv_2_gives_a_different_second_line(stockfish_path: str) -> None:
+    settings = EngineSettings(nodes_per_position=20_000, hash_mb=8, multipv=2)
+    with StockfishEngine(stockfish_path, settings) as two_lines:
+        result = two_lines.analyse(chess.Board())
+        # Kxb2 is the only legal move: Stockfish gives one line, so no second.
+        only = two_lines.analyse(chess.Board("k7/8/8/8/8/8/1q6/K7 w - - 0 1"))
+    assert result.second is not None
+    assert result.second.best_move_uci not in (None, result.best_move_uci)
+    assert result.second.pv_uci[0] == result.second.best_move_uci
+    assert only.second is None

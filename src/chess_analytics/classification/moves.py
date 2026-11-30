@@ -8,6 +8,10 @@
 3. The loss, rounded to 0.01, picks the label. The stored `eval_loss` is that rounded
    number, so a label can always be re-derived from the row.
 
+4. Great (version 2, ADR-034): the engine's best move, when the position had only one
+   good move: the engine's second-best line would have lost at least GREAT_GAP win % (a
+   mistake or worse). Needs MultiPV 2; with one line, a best move stays "best".
+
 These are our own classifications, not a reproduction of Chess.com's labels. Thresholds
 change only together with CLASSIFIER_VERSION (stored per row, ADR-017).
 """
@@ -22,7 +26,7 @@ import chess
 
 from chess_analytics.engine.base import EngineResult, Score
 
-CLASSIFIER_VERSION = 1
+CLASSIFIER_VERSION = 2  # 2: Great moves (ADR-034)
 
 # Lichess's fit of win rate against centipawns (lila, WinPercent). Scores beyond ±1000 cp
 # are clamped: at that point the game is decided and extra centipawns carry no meaning.
@@ -32,6 +36,7 @@ CP_CLAMP = 1000
 
 class Label(StrEnum):
     FORCED = "forced"  # the only legal move: no decision was made
+    GREAT = "great"  # the engine's first choice, and every other move was a mistake or worse
     BEST = "best"  # the engine's first choice
     EXCELLENT = "excellent"
     GOOD = "good"
@@ -47,6 +52,9 @@ THRESHOLDS: tuple[tuple[Decimal, Label], ...] = (
     (Decimal(10), Label.INACCURACY),
     (Decimal(2), Label.GOOD),
 )
+# A best move is Great when the second-best line loses at least this much win %: exactly
+# the mistake threshold, so "every other move would have been a mistake or worse".
+GREAT_GAP = Decimal(20)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,9 +111,20 @@ def classify_moves(
         if forced:
             label = Label.FORCED
         elif uci == before.best_move_uci:
-            label = Label.BEST
+            label = Label.GREAT if _only_good_move(before, mover_is_white) else Label.BEST
         else:
             label = label_for(win_loss)
         verdicts.append(MoveVerdict(ply=ply, label=label, win_loss=win_loss))
         board.push(chess.Move.from_uci(uci))
     return verdicts
+
+
+def _only_good_move(before: EngineResult, mover_is_white: bool) -> bool:
+    """Did the second-best line lose at least GREAT_GAP win % for the mover? Both lines are
+    scored from the same position, with the mover to move."""
+    if before.second is None:
+        return False
+    best = white_win_percent(before.score, white_to_move=mover_is_white)
+    second = white_win_percent(before.second.score, white_to_move=mover_is_white)
+    gap = (best - second) if mover_is_white else (second - best)
+    return Decimal(gap).quantize(Decimal("0.01")) >= GREAT_GAP

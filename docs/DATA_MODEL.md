@@ -222,7 +222,7 @@ PK `(raw_game_id, parser_version)`.
 | nodes_per_position | bigint | Node limit (ADR-004) |
 | threads | smallint | 1 for reproducibility |
 | hash_mb | integer | |
-| multipv | smallint | 1 in V1 |
+| multipv | smallint | 1 in V1; 2 since ADR-034 (best and second-best line) |
 | config_hash | text | `UNIQUE`; hash of all settings above |
 | created_at | timestamptz | |
 
@@ -248,7 +248,7 @@ Index `(analysis_config_id)` for "all games analysed with config X".
 |---|---|---|
 | game_analysis_id | bigint FK (CASCADE) | |
 | ply | smallint | 0 = initial position; n = after ply n |
-| pv_rank | smallint | 1 = best line (always 1 while MultiPV = 1) |
+| pv_rank | smallint | 1 = best line; 2 = second-best line (MultiPV 2, ADR-034; absent with one legal move) |
 | score_cp | integer, nullable | Centipawns, **White's point of view** |
 | mate_in | smallint, nullable | Signed: `+n` White mates, `-n` Black mates, `0` side to move is checkmated |
 | best_move_uci | text, nullable | Null in terminal positions |
@@ -268,11 +268,12 @@ both with `best_move_uci` null and `depth_reached = nodes_searched = 0`.
 | game_analysis_id | bigint FK (CASCADE) | |
 | ply | smallint | 1-based (a move) |
 | classifier_version | integer | |
-| label | text | `forced`, `best`, `excellent`, `good`, `inaccuracy`, `mistake`, `blunder` (CHECK) |
+| label | text | `forced`, `great` (v2), `best`, `excellent`, `good`, `inaccuracy`, `mistake`, `blunder` (CHECK) |
 | eval_loss | numeric | The quantity the classifier used; v1: the mover's win-% loss, 0–100 (CHECK ≥ 0) |
 
 PK `(game_analysis_id, ply, classifier_version)`. Classifier v1 is defined in ADR-024;
-the label CHECK was added in migration 0004.
+the label CHECK was added in migration 0004. Classifier v2 (ADR-034) adds `great`, using
+the stored second-best line (migration 0007).
 
 ### 4.4 `ops`
 
@@ -361,7 +362,6 @@ later runs only new opponents.
 
 ## 8. Planned evolution
 
-- MultiPV ≥ 2 for "only move" detection: a new config only; `pv_rank` already exists.
 - Own opening classification (cross-platform): a derived, versioned addition.
 - `users` and a user ↔ tracked player relationship (V4).
 - Parquet/DuckDB/Delta exports of `core` and `analysis` (V6).

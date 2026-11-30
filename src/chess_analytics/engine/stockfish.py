@@ -1,12 +1,15 @@
 """`Engine` implemented with a Stockfish process, spoken to over UCI by python-chess.
 
 UCI (Universal Chess Interface) is a text protocol on stdin/stdout:
-    → position fen <fen> moves e2e4 e7e5     → go nodes 300000
-    ← info depth 18 score cp 35 pv f1b5 …    ← bestmove f1b5
+    → setoption name MultiPV value 2
+    → position fen <fen> moves e2e4 e7e5     → go nodes 600000
+    ← info depth 18 multipv 1 score cp 35 pv f1b5 …
+    ← info depth 18 multipv 2 score cp 20 pv b1c3 …   ← bestmove f1b5
 python-chess's `chess.engine` handles that conversation for us.
 """
 
 from concurrent.futures import CancelledError
+from dataclasses import replace
 from types import TracebackType
 from typing import Self
 
@@ -61,6 +64,7 @@ class StockfishEngine:
             EngineSettings(
                 nodes_per_position=settings.engine_nodes_per_position,
                 hash_mb=settings.engine_hash_mb,
+                multipv=settings.engine_multipv,
             ),
         )
 
@@ -79,19 +83,17 @@ class StockfishEngine:
 
     def analyse(self, board: chess.Board) -> EngineResult:
         try:
-            info = self._engine.analyse(board, self._limit, game=self._game)
+            lines = self._engine.analyse(
+                board, self._limit, game=self._game, multipv=self._settings.multipv
+            )
         except _ENGINE_FAILURES as exc:
             raise EngineError(f"engine failed: {exc!r}") from exc
-        pov = info["score"].white()
-        score = Score(mate=pov.mate()) if pov.is_mate() else Score(cp=pov.score())
-        pv = tuple(move.uci() for move in info.get("pv", ())[:PV_MOVES_KEPT])
-        return EngineResult(
-            score=score,
-            best_move_uci=pv[0] if pv else None,
-            pv_uci=pv,
-            depth=info.get("depth", 0),
-            nodes=info.get("nodes", 0),
-        )
+        # With multipv, python-chess returns one info per line, best first.
+        best, *others = lines if isinstance(lines, list) else [lines]
+        result = _result(best)
+        if others:
+            result = replace(result, second=_result(others[0]))
+        return result
 
     def close(self) -> None:
         try:
@@ -109,3 +111,16 @@ class StockfishEngine:
         tb: TracebackType | None,
     ) -> None:
         self.close()
+
+
+def _result(info: chess.engine.InfoDict) -> EngineResult:
+    pov = info["score"].white()
+    score = Score(mate=pov.mate()) if pov.is_mate() else Score(cp=pov.score())
+    pv = tuple(move.uci() for move in info.get("pv", ())[:PV_MOVES_KEPT])
+    return EngineResult(
+        score=score,
+        best_move_uci=pv[0] if pv else None,
+        pv_uci=pv,
+        depth=info.get("depth", 0),
+        nodes=info.get("nodes", 0),
+    )

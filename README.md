@@ -36,8 +36,9 @@ talks to the backend only over HTTP.
 
 **V2, still to come:**
 
-- **Phase 14 – MultiPV 2:** the engine's second-best move too, so a position with only
-  one good move can be recognised (Great / Brilliant moves, and how hard a position was).
+- **Phase 14 – MultiPV 2** (in progress): the engine's second-best move too, so a position
+  with only one good move is recognised (Great moves now; Brilliant, which also needs a
+  sacrifice rule, later).
 - **Phase 15 – Study your positions** (requested 2026-12-01). Long thinks that still end in
   a blunder are the positions most worth studying: the player saw that the position was
   critical but didn't solve it. The flow:
@@ -105,10 +106,13 @@ listed with the reason in `core.processing_failures`.
 
 ## Analysing games with Stockfish
 
-Each position is evaluated by Stockfish (300k nodes, 1 thread: reproducible, ≈ 0.6 s per
-position) and every move is labelled by how much win probability it cost the mover:
-`best`, `excellent`, `good`, `inaccuracy`, `mistake`, `blunder` or `forced` (ADR-024).
-These are this project's own classifications, not Chess.com's.
+Each position is evaluated by Stockfish (600k nodes, 1 thread: reproducible; the best and
+second-best lines, MultiPV 2: ≈ 1.2 s per position) and every move is labelled by how much
+win probability it cost the mover: `best`, `excellent`, `good`, `inaccuracy`, `mistake`,
+`blunder` or `forced` (ADR-024), and `great` for the best move when every other move would
+have been a mistake or worse (ADR-034). These are this project's own classifications, not
+Chess.com's. Games analysed with older settings keep their analysis; *Analyse all*
+re-analyses them with the current ones.
 
 ```bash
 uv run python -m chess_analytics analyse --player <user> --latest 5   # newest unanalysed games

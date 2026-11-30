@@ -1138,3 +1138,41 @@ requests, so they must be fetched one at a time (~15–20 minutes in all).
 - (−) The first run makes ~2,400 requests; results fill in over ~20 minutes.
 - (−) With ~1 game per opponent, small countries have too few games to mean much; the
   dashboard filters by a minimum number of games.
+
+## ADR-034: MultiPV 2 at 600k nodes, and Great moves
+
+- **Status:** Accepted · **Date:** 2026-12-01
+
+### Context
+V2 asks for moves that found the only good continuation. That needs the engine's
+second-best line as well as its best (MultiPV 2). Measured on 60 of the main user's
+positions, at the V1 budget of 300k nodes: one line reaches depth 18.6; two lines share
+the budget and reach only 16.9, and the best move changed in 13 of 59 positions. Two lines
+at 600k nodes reach 18.7 at 1.2 s per position, twice the V1 time.
+
+### Decision
+- **Engine:** MultiPV 2 at 600k nodes (settings `engine_multipv`, `engine_nodes_per_position`),
+  so labels stay as reliable as V1's. The second line is stored as `pv_rank = 2`.
+- **Great** (classifier v2): the engine's best move, played, when the second-best line
+  would lose at least 20 % win chance for the mover: every other move would have been a
+  mistake or worse (the existing mistake threshold, ADR-024). Without a second line (V1
+  analyses, a single legal move) a best move stays "best". Brilliant (Great plus a
+  sacrifice) is left for later: detecting a sacrifice is a heuristic to validate on real
+  examples first.
+- **History:** a new config, so old analyses are kept, not overwritten. New and opened games
+  get the new settings; *Analyse all* re-analyses the rest when the user chooses. Its
+  progress now counts games analysed with the **current** settings (the newest config), and
+  each worker registers its config at startup so this is right before its first game.
+  Statistics keep counting any fresh analysis, preferring the newest config per game.
+
+### Alternatives
+- **MultiPV 2 at 300k nodes:** no extra compute, but a shallower search changes labels.
+- **Re-analysing everything at once / never:** the user decides when, with "Analyse all".
+- **Brilliant now:** see above.
+
+### Consequences
+- (+) "Great" marks positions where only one move held: also a measure of how hard a
+  position was, for studying positions (Phase 15).
+- (−) Analysis takes twice as long (~80 s per game per worker); re-analysing ~2,460 games
+  is ~55 h on one worker, ~7 h on eight.
+- (−) Until the history is re-analysed, Great appears only in games analysed since.

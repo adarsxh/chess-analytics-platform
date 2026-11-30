@@ -44,7 +44,8 @@ def test_score_accepts_zero_values() -> None:
         {"nodes_per_position": 0},
         {"nodes_per_position": 1000, "hash_mb": 0},
         {"nodes_per_position": 1000, "threads": 2},
-        {"nodes_per_position": 1000, "multipv": 2},
+        {"nodes_per_position": 1000, "multipv": 3},
+        {"nodes_per_position": 1000, "multipv": 0},
     ],
 )
 def test_invalid_engine_settings_are_rejected(kwargs: dict) -> None:

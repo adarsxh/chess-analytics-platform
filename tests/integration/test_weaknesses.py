@@ -111,6 +111,7 @@ def test_moves_by_phase_and_position_match_the_definitions(session_factory, stat
     white_labels = [("best", "0"), ("good", "3")] * 12
     white_labels[0] = ("forced", "0")
     white_labels[2] = ("excellent", "1")  # ply 3: every label occurs somewhere
+    white_labels[6] = ("great", "0")  # ply 7
     white_labels[4] = ("blunder", "35")  # ply 5, losing position (-300 for me)
     white_labels[10] = ("mistake", "22")  # ply 11, equal (-120 ≈ 37 %)
     white_labels[20] = ("inaccuracy", "12")  # ply 21, middlegame

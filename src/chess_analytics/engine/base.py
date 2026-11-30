@@ -13,7 +13,7 @@ from typing import Protocol
 import chess
 
 THREADS = 1  # ADR-004: one thread, so the same nodes limit gives the same result every time
-MULTIPV = 1  # only the best line in V1; MultiPV 2 is planned for V2
+MULTIPV_CHOICES = (1, 2)  # 1: the best line only (V1); 2: also the second best (ADR-034)
 
 
 class EngineError(Exception):
@@ -47,6 +47,10 @@ class EngineResult:
     pv_uci: tuple[str, ...]  # principal variation: the best line the engine found
     depth: int
     nodes: int
+    # With MultiPV 2: the engine's second-best line from the same position (its score is
+    # the position's value if that move is played). None with MultiPV 1, or when the
+    # position has a single legal move.
+    second: "EngineResult | None" = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,13 +60,15 @@ class EngineSettings:
     nodes_per_position: int
     hash_mb: int = 64
     threads: int = THREADS
-    multipv: int = MULTIPV
+    multipv: int = 1
 
     def __post_init__(self) -> None:
         if self.nodes_per_position <= 0 or self.hash_mb < 1:
             raise ValueError(f"invalid engine settings: {self!r}")
-        if self.threads != THREADS or self.multipv != MULTIPV:
-            raise ValueError("V1 supports only threads=1 and multipv=1 (ADR-004)")
+        if self.threads != THREADS:
+            raise ValueError("only threads=1 gives reproducible results (ADR-004)")
+        if self.multipv not in MULTIPV_CHOICES:
+            raise ValueError(f"multipv must be one of {MULTIPV_CHOICES} (ADR-034)")
 
 
 @dataclass(frozen=True, slots=True)

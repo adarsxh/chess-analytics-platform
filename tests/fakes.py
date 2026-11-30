@@ -1,7 +1,7 @@
 """In-memory test doubles for the project's contracts."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import chess
@@ -106,10 +106,19 @@ class FakeEngine:
             raise EngineError("fake engine crashed")
         assert not board.is_game_over(), "terminal positions must not reach the engine"
         self.analysed.append(board.copy())
-        best = next(iter(board.legal_moves)).uci()
-        return EngineResult(
-            score=self.score_fn(board), best_move_uci=best, pv_uci=(best,), depth=1, nodes=1
-        )
+        moves = [move.uci() for move in board.legal_moves]
+        result = EngineResult(
+            score=self.score_fn(board), best_move_uci=moves[0], pv_uci=(moves[0],), depth=1,
+            nodes=1,
+        )  # fmt: skip
+        if self.settings.multipv == 2 and len(moves) > 1:
+            # Second line: the next legal move, scored by the position it leads to.
+            after = board.copy()
+            after.push_uci(moves[1])
+            second = EngineResult(score=self.score_fn(after), best_move_uci=moves[1],
+                                  pv_uci=(moves[1],), depth=1, nodes=1)  # fmt: skip
+            result = replace(result, second=second)
+        return result
 
     def close(self) -> None:
         self.closed = True
