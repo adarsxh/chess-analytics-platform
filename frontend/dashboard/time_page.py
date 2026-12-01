@@ -6,6 +6,7 @@ run short of. Move statistics cover analysed games; game results cover all timed
 
 import streamlit as st
 
+from dashboard import move_list
 from dashboard.stats import label_mix_chart, load
 from dashboard.tables import CLOCK, THINK_TIMES
 
@@ -52,24 +53,22 @@ def _errors(time: dict) -> None:
         st.caption("No analysed timed games yet.")
         return
     left, right = st.columns(2)
-    left.altair_chart(
+    by_clock = left.altair_chart(
         label_mix_chart(time["by_clock"], "clock", list(CLOCK), "By clock left", labels=CLOCK),
-        width="stretch",
-    )
-    right.altair_chart(
-        label_mix_chart(
-            time["by_think_time"],
-            "think_time",
-            list(THINK_TIMES),
-            "By time spent on the move",
-            labels=THINK_TIMES,
-        ),
-        width="stretch",
-    )
+        width="stretch", on_select="rerun", key="mix:clock",
+    )  # fmt: skip
+    by_think = right.altair_chart(
+        label_mix_chart(time["by_think_time"], "think_time", list(THINK_TIMES),
+                        "By time spent on the move", labels=THINK_TIMES),
+        width="stretch", on_select="rerun", key="mix:think_time",
+    )  # fmt: skip
+    move_list.render(by_clock, "clock", bucket_names=CLOCK)
+    move_list.render(by_think, "think_time", bucket_names=THINK_TIMES)
     in_trouble = next(r for r in time["by_clock"] if r["clock"] == "time_trouble")["moves"]
     moves = sum(r["moves"] for r in time["by_clock"])
     st.caption(
-        "Every move you made, by label (share of your moves), over "
+        "Click a segment to list those moves. Every move you made, by label (share of your "
+        "moves), over "
         f"{coverage['analysed_games']:,} analysed timed games "
         f"({coverage['percent']} % of them); {in_trouble:,} of {moves:,} moves were made in "
         "time trouble. Long thinks go with more errors partly because hard positions take "

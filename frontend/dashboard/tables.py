@@ -88,6 +88,18 @@ MOVE_KINDS = {
 }
 
 
+# API names of the label counts → the stored label, as the move list asks for it.
+MOVE_LABEL_IDS = {
+    "great": "great",
+    "best": "best",
+    "excellent": "excellent",
+    "good": "good",
+    "inaccuracies": "inaccuracy",
+    "mistakes": "mistake",
+    "blunders": "blunder",
+}
+
+
 def label_mix_frame(rows: list[dict[str, Any]], key: str) -> pd.DataFrame:
     """One row per (bucket, label) with its share of the bucket's moves, best first, for a
     stacked bar. Buckets without moves are kept (shares 0) so every chart shows them all."""
@@ -95,11 +107,41 @@ def label_mix_frame(rows: list[dict[str, Any]], key: str) -> pd.DataFrame:
         {key: row[key], "label": label, "rank": rank,
          # .get: an API from before a label existed (e.g. great) simply has none of it
          "per_100": float(row.get(f"{kind}_per_100") or 0), "moves": row["moves"],
-         "accuracy": float(row["accuracy"]) if row["accuracy"] is not None else None}
+         "accuracy": float(row["accuracy"]) if row["accuracy"] is not None else None,
+         # The raw bucket and stored label, kept for the move list when a bar is clicked.
+         "bucket_id": row[key], "label_id": MOVE_LABEL_IDS[kind]}
         for row in rows
         for rank, (kind, label) in enumerate(MOVE_KINDS.items())
     ]  # fmt: skip
-    return pd.DataFrame(records, columns=[key, "label", "rank", "per_100", "moves", "accuracy"])
+    columns = [key, "label", "rank", "per_100", "moves", "accuracy", "bucket_id", "label_id"]
+    return pd.DataFrame(records, columns=columns)
+
+
+def move_list_frame(moves: list[dict[str, Any]]) -> pd.DataFrame:
+    """One row per listed move (Phase 15), newest first, ready for a table."""
+    rows = [
+        {
+            "date": m["end_time"][:10],
+            "opponent": f"{m['opponent']} ({m['opponent_rating'] or '?'})",
+            "move": f"{m['move_number']}{'.' if m['color'] == 'white' else '...'} {m['san']}",
+            "thought_s": None if m["time_spent_ms"] is None else m["time_spent_ms"] / 1000,
+            "clock": _clock(m["clock_before_ms"]),
+            "win_loss": float(m["win_loss"]),
+            "game_id": m["game_id"],
+            "ply": m["ply"],
+        }
+        for m in moves
+    ]
+    columns = ["date", "opponent", "move", "thought_s", "clock", "win_loss", "game_id", "ply"]
+    return pd.DataFrame(rows, columns=columns)
+
+
+def _clock(ms: int | None) -> str | None:
+    """Clock as m:ss, e.g. 0:59."""
+    if ms is None:
+        return None
+    seconds = max(0, ms) // 1000
+    return f"{seconds // 60}:{seconds % 60:02d}"
 
 
 def opponents_frame(rows: list[dict[str, Any]]) -> pd.DataFrame:

@@ -9,8 +9,9 @@ blunders and mistakes) through an API and a dashboard.
 > **Status:** V1 complete. Chess.com ingestion, processing into a clean model, background
 > jobs, an HTTP API, Stockfish analysis with move classification and accuracy, and a
 > Streamlit dashboard (Phases 1–7). V2 in progress: Phase 8 (dashboard pages) and
-> Phases 9–13 ("Analyse all", accuracy by month, weaknesses, time management, opponent
-> countries) done; see the roadmap.
+> Phases 9–15 ("Analyse all", accuracy by month, weaknesses, time management, opponent
+> countries, Great moves with MultiPV 2, studying positions on a board) done; see the
+> roadmap.
 
 ## Architecture at a glance
 
@@ -36,23 +37,6 @@ talks to the backend only over HTTP.
 
 **V2, still to come:**
 
-- **Phase 15 – Study your positions** (requested 2026-12-01; in progress). Long thinks that still end in
-  a blunder are the positions most worth studying: the player saw that the position was
-  critical but didn't solve it. The flow:
-  1. On a chart segment, e.g. *Time → By time spent on the move → 30 s + → Blunder*, click
-     it (any bucket × label: think time, clock left, phase, position).
-  2. A list opens: every such move with its game, date, opponent, move number, the move
-     played, time spent and win chance lost.
-  3. Clicking a row opens the game on a chessboard at the position *before* that move: the
-     move played and the engine's best move drawn as arrows, the engine's line, and
-     back / forward through the game to replay and rethink it.
-
-  Everything needed is already stored (time spent per move, labels, best move and line per
-  position). After Phase 14 so the same screen can show how hard the position was (was
-  there only one good move?) and the board is built once for Great / Brilliant moves too.
-  Technically: an API endpoint listing moves by bucket and label; a clickable chart
-  (Streamlit chart selections); the Game page opened at a ply; the board drawn as SVG with
-  python-chess (arrows built in), so no custom JavaScript component.
 - **Phase 16 – Deeper openings:** opening statistics beyond Chess.com's names.
 
 ## Development setup
@@ -195,9 +179,14 @@ games are analysed, and *Analyse all* / *Stop* for the older games, with live pr
 left and by time spent on the move; timed games only) and *Opponents* (your score by the
 opponent's country, with a minimum number of games; countries are fetched in the background
 after each sync).
+**Clicking a segment** of a move chart (Accuracy, Time) lists those moves, e.g. every
+blunder after a 30 s+ think; selecting one opens it on the study board.
 **Games**: the player's games; select one to open it. **Game**: both sides'
-accuracy, the evaluation over the game with errors marked, every move with its label, and
-an *Analyse* button for games outside the latest 20. *Sync from Chess.com* in the sidebar
+accuracy, the evaluation over the game with Great moves and errors marked, every move with
+its label, and an *Analyse* button for games outside the latest 20. Opened at a move
+(`?ply=`), it starts with the **study board**: the position before the move from the
+mover's side, the move played as an arrow, the engine's best move and line hidden until
+*Show best move*, and back / forward through the game. *Sync from Chess.com* in the sidebar
 queues a sync and follows it until it finishes.
 
 ```bash

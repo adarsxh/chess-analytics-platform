@@ -1,10 +1,11 @@
 """Game page: the game, its engine analysis (evaluation graph, labelled moves, accuracy),
-and a button to analyse it when it hasn't been (or the analysis is out of date)."""
+and a button to analyse it when it hasn't been (or the analysis is out of date). Opened at
+a move (?ply=…, e.g. from a move list), it starts with the study board (Phase 15)."""
 
 import altair as alt
 import streamlit as st
 
-from dashboard import jobs, session
+from dashboard import jobs, session, study
 from dashboard.api import ApiError, NotFound
 from dashboard.stats import LABEL_COLORS
 from dashboard.tables import eval_frame, moves_frame
@@ -44,20 +45,42 @@ def render() -> None:
         return
     if not _analysis_ready(analysis, job_key, game_id):
         return
+    ply = _study_ply(len(game["moves"]))
+    if ply is not None:
+        study.render(game, analysis, ply)
     _accuracy(analysis)
     _evaluation(analysis, game["initial_fen"])
     _moves(analysis, game["initial_fen"])
 
 
 def _game_id() -> int | None:
-    """From the URL (?id=…, shareable) or from the Games page selection."""
-    raw = st.query_params.get("id") or st.session_state.get("game_id")
+    """A game just opened from a move list (it wins over an older ?id=), else the URL
+    (?id=…, shareable), else the Games page selection."""
+    raw = (
+        st.session_state.pop("open_game", None)
+        or st.query_params.get("id")
+        or st.session_state.get("game_id")
+    )
     try:
         game_id = int(raw)
     except (TypeError, ValueError):
         return None
     st.query_params["id"] = str(game_id)
     return game_id
+
+
+def _study_ply(moves: int) -> int | None:
+    """The move to study (?ply=…, or from the move list), or None for the plain game view."""
+    raw = st.session_state.pop("study_ply", None) or st.query_params.get("ply")
+    try:
+        ply = int(raw)
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= ply <= moves:
+        st.query_params.pop("ply", None)
+        return None
+    st.query_params["ply"] = str(ply)
+    return ply
 
 
 def _header(game: dict) -> None:
