@@ -388,6 +388,29 @@ class Countries(BaseModel):
     countries: list[CountryStats] = Field(description="Most played first")
 
 
+class ListedMove(BaseModel):
+    game_id: int
+    end_time: datetime
+    time_class: TimeClass
+    color: Literal["white", "black"] = Field(description="The player's colour")
+    ply: int
+    move_number: int
+    san: str
+    uci: str
+    label: MoveLabel
+    win_loss: Decimal = Field(description="Win % the move cost the player (ADR-024)")
+    time_spent_ms: int | None
+    clock_before_ms: int | None = Field(description="Clock when the player started thinking")
+    best_move_uci: str | None = Field(description="The engine's best move in that position")
+    opponent: str
+    opponent_rating: int | None = Field(description="After the game (Chess.com)")
+
+
+class MoveList(BaseModel):
+    total: int = Field(description="All moves in this segment; `moves` holds up to `limit`")
+    moves: list[ListedMove] = Field(description="Newest first")
+
+
 class AccuracyStats(BaseModel):
     coverage: Coverage
     summary: QualitySummary

@@ -57,8 +57,9 @@ def repeated_cte_scans(plan: dict) -> list[str]:
         lambda a, p: a.game_quality(p),
         lambda a, p: a.weaknesses(p),
         lambda a, p: a.time_management(p),
+        lambda a, p: a.moves(p, dimension="think_time", bucket="under_2s", label="blunder"),
     ],
-    ids=["accuracy", "weaknesses", "time"],
+    ids=["accuracy", "weaknesses", "time", "move list"],
 )
 def test_no_intermediate_result_is_read_once_per_game(session_factory, view) -> None:
     for _ in range(GAMES):

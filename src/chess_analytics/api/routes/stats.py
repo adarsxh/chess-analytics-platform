@@ -8,7 +8,7 @@ many of the filtered games have been analysed (ADR-004).
 """
 
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
@@ -19,6 +19,8 @@ from chess_analytics.api.schemas import (
     AccuracyStats,
     Countries,
     MonthlyQuality,
+    MoveLabel,
+    MoveList,
     OpeningStats,
     OverviewStats,
     RatingPoint,
@@ -161,3 +163,33 @@ def countries(
     `coverage` says how many games have one yet. Countries are self-declared."""
     player_id = _player_id(session, username, platform)
     return Countries(**PlayerAnalytics(session).countries(player_id, filters))
+
+
+@router.get(
+    "/moves",
+    response_model=MoveList,
+    summary="The player's moves in one chart segment, e.g. think time 30 s+ × blunder",
+)
+def moves(
+    username: Username,
+    session: SessionDep,
+    filters: FiltersDep,
+    dimension: Annotated[
+        Literal["phase", "position", "clock", "think_time"],
+        Query(description="Which grouping of the move charts"),
+    ],
+    bucket: Annotated[str, Query(description="e.g. middlegame, time_trouble, 30s_plus")],
+    label: Annotated[MoveLabel, Query(description="e.g. blunder")],
+    platform: PlatformParam = "chesscom",
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> MoveList:
+    """Same definitions as /weaknesses and /time, so `total` matches the chart. Forced
+    moves are never counted, so `label=forced` returns 422."""
+    player_id = _player_id(session, username, platform)
+    try:
+        result = PlayerAnalytics(session).moves(
+            player_id, filters, dimension=dimension, bucket=bucket, label=label, limit=limit
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    return MoveList(**result)

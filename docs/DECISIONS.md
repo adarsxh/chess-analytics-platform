@@ -1176,3 +1176,38 @@ at 600k nodes reach 18.7 at 1.2 s per position, twice the V1 time.
 - (−) Analysis takes twice as long (~80 s per game per worker); re-analysing ~2,460 games
   is ~55 h on one worker, ~7 h on eight.
 - (−) Until the history is re-analysed, Great appears only in games analysed since.
+
+## ADR-035: Study positions: one move definition, a move list, a board
+
+- **Status:** Accepted · **Date:** 2026-12-01
+
+### Context
+The move charts (phase, position, clock, think time) say *where* errors happen; the user
+wants to get from a segment such as "30 s+ × blunder" to the positions themselves and
+study them on a board (requested 2026-12-01, after the think-time finding).
+
+### Decision
+- **One per-move definition.** `move_facts` (analytics/queries.py) gives every analysed,
+  non-forced move of the player all its dimensions: phase, position, clock, think time.
+  The weakness and time statistics and the new move list all read it, so a list always
+  matches its chart. Moving the two queries onto it changed no result (checked on the
+  user's data within one snapshot), and it stays checked against the Python reference
+  definitions (ADR-030, ADR-031).
+- **`GET .../stats/moves`** with `dimension`, `bucket` and `label`: the moves of one
+  segment, newest first (up to 200), with what the board needs: game, ply, move, time
+  spent, clock, win % lost, the engine's best move. The usual filters apply.
+- **Study board** (dashboard): a chart segment is clickable and lists its moves; a move
+  opens its game at the position before it, the move played drawn as an arrow. The
+  engine's best move and line stay **hidden until "Show"**, so the player thinks first.
+  Back / forward step through the game. Drawn with python-chess (SVG), no custom
+  JavaScript.
+
+### Alternatives
+- **Best move always visible:** faster to scan, but reading answers is not studying.
+- **An interactive board** (try moves, ask the engine): needs a JavaScript board and a live
+  engine in the API; left for later.
+- **A separate query per list:** the list and the chart could drift apart.
+
+### Consequences
+- (+) From a statistic to the exact positions behind it in two clicks.
+- (−) The move list re-runs the per-move query (~0.5 s on 80,000 moves).
