@@ -498,6 +498,28 @@ def test_stats_countries(client: TestClient, session_factory) -> None:
     assert england["score_percent"] == "100.0"
 
 
+def test_stats_moves_lists_a_segment(client: TestClient, session_factory) -> None:
+    analysed = add_game(session_factory, minutes_ago=1)
+    analyse_game(analysed, engine=FakeEngine(), session_factory=session_factory)
+    base = "/api/v1/players/adarsxh1/stats/moves?dimension=phase&bucket=opening"
+    totals = {label: client.get(f"{base}&label={label}").json()["total"]
+              for label in ("great", "best", "excellent", "good", "inaccuracy", "mistake",
+                            "blunder")}  # fmt: skip
+    assert sum(totals.values()) == 1  # my one analysed move (the fake engine's game)
+    (label,) = [label for label, total in totals.items() if total]
+    (move,) = client.get(f"{base}&label={label}").json()["moves"]
+    assert (move["game_id"], move["ply"], move["move_number"], move["color"]) == (
+        analysed, 1, 1, "white",
+    )  # fmt: skip
+
+    for query in ("dimension=phase&bucket=time_trouble&label=blunder",
+                  "dimension=colour&bucket=white&label=blunder",
+                  "dimension=phase&bucket=opening&label=forced",
+                  "dimension=phase&bucket=opening&label=blunder&limit=0"):  # fmt: skip
+        response = client.get(f"/api/v1/players/adarsxh1/stats/moves?{query}")
+        assert response.status_code == 422, query
+
+
 def test_business_endpoints_are_versioned_health_is_not(client: TestClient) -> None:
     paths = client.get("/openapi.json").json()["paths"]
     assert "/health" in paths

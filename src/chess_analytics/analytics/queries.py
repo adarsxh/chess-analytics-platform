@@ -113,6 +113,19 @@ labelled AS MATERIALIZED (
 )
 """
 
+# Per label, the number of moves in a group of move_facts rows (see MOVE_KINDS).
+_LABEL_COUNTS = """count(*) FILTER (WHERE label = 'great') AS great,
+       count(*) FILTER (WHERE label = 'best') AS best,
+       count(*) FILTER (WHERE label = 'excellent') AS excellent,
+       count(*) FILTER (WHERE label = 'good') AS good,
+       count(*) FILTER (WHERE label = 'inaccuracy') AS inaccuracies,
+       count(*) FILTER (WHERE label = 'mistake') AS mistakes,
+       count(*) FILTER (WHERE label = 'blunder') AS blunders"""
+# Accuracy over a group of moves, as for a game: (mean + harmonic mean) / 2 (ADR-026).
+_MOVES_ACCURACY = """round(((avg(accuracy)
+              + count(*) / sum(1 / greatest(accuracy, :harmonic_floor))) / 2)::numeric, 1)
+           AS accuracy"""
+
 
 class PlayerAnalytics:
     def __init__(self, session: Session) -> None:
@@ -310,36 +323,52 @@ FROM player_games GROUP BY 1 ORDER BY 1
             for row in totals
         ]
 
-    # ------------------------------------------------------------- weaknesses ---
+    # ------------------------------------------------------------- move facts ---
 
-    def weaknesses(self, player_id: int, filters: Filters = ALL_GAMES) -> dict[str, Any]:
-        """Where errors happen (ADR-030, definitions in analytics/weaknesses.py): the
-        player's analysed moves by game phase and by position, and games by opponent
-        strength. Moves exclude forced ones, as for accuracy."""
+    def _move_facts(self, player_id: int, filters: Filters) -> tuple[str, dict[str, Any]]:
+        """`WITH ... move_facts`: one row per analysed, non-forced move of the player with
+        every per-move dimension: phase and position (ADR-030), clock and think_time
+        (ADR-031; NULL in untimed games). The one definition behind the move statistics
+        and the move list, checked against the Python reference functions in tests."""
         cte, params = self._player_games(player_id, filters)
-        rows = self._session.execute(
-            text(f"""
+        think = []
+        for i, (name, upper) in enumerate(tm.THINK_TIME_BUCKETS):
+            if upper is None:
+                think.append(f"ELSE '{name}'")
+            else:
+                think.append(f"WHEN time_spent_ms < :think_{i} THEN '{name}'")
+                params[f"think_{i}"] = upper * 1000
+        sql = f"""
 WITH {cte},
 {_CHOSEN_ANALYSES},
 player_moves AS (
-    SELECT mc.ply, mc.label, m.color, m.initial_fen,
+    -- The player's own moves: odd plies are made by the side to move in the start position.
+    SELECT m.game_id, m.end_time, m.time_class, m.color, m.initial_fen, m.base_seconds,
+           mc.ply, mc.label, mc.eval_loss, gm.san, gm.uci, gm.time_spent_ms,
            greatest(0, least(100, :acc_scale * exp(-:acc_decay * mc.eval_loss) + :acc_offset))
                AS accuracy,
+           -- The position before the move: its board, and the engine's view of it.
            split_part(coalesce(prev.fen_after, m.initial_fen), ' ', 1) AS board_before,
-           pe.score_cp, pe.mate_in
+           pe.score_cp, pe.mate_in, pe.best_move_uci,
+           -- The clock when the player started thinking (increment earned taken back off);
+           -- only for a single countdown clock, so not in daily games.
+           CASE WHEN m.time_class <> 'daily' AND m.base_seconds IS NOT NULL
+                     AND gm.clock_ms IS NOT NULL AND gm.time_spent_ms IS NOT NULL
+                THEN gm.clock_ms + gm.time_spent_ms - coalesce(m.increment_seconds, 0) * 1000
+           END AS clock_before
     FROM labelled AS l
     JOIN player_games AS m ON m.game_id = l.game_id
     JOIN analysis.move_classifications AS mc
       ON mc.game_analysis_id = l.analysis_id AND mc.classifier_version = l.classifier_version
-    -- The position before the move: its board, and the engine's view of it.
+    JOIN core.game_moves AS gm ON gm.game_id = l.game_id AND gm.ply = mc.ply
     LEFT JOIN core.game_moves AS prev ON prev.game_id = l.game_id AND prev.ply = mc.ply - 1
     JOIN analysis.position_evaluations AS pe
       ON pe.game_analysis_id = l.analysis_id AND pe.ply = mc.ply - 1 AND pe.pv_rank = 1
     WHERE ((mc.ply % 2 = 1) = (split_part(m.initial_fen, ' ', 2) = 'w')) = (m.color = 'white')
       AND mc.label <> 'forced'
 ),
-bucketed AS (
-    SELECT label, accuracy,
+move_facts AS (
+    SELECT *,
            CASE
                WHEN length(board_before)
                     - length(regexp_replace(board_before, '[QRBNqrbn]', '', 'g'))
@@ -352,7 +381,15 @@ bucketed AS (
                WHEN mover_win >= :winning_from THEN 'winning'
                WHEN mover_win <= :losing_up_to THEN 'losing'
                ELSE 'equal'
-           END AS position
+           END AS position,
+           -- bigint: milliseconds × 100 overflows an integer for long time controls
+           CASE
+               WHEN clock_before IS NULL THEN NULL
+               WHEN clock_before::bigint * 100 < :trouble_percent * base_seconds::bigint * 1000
+                   THEN 'time_trouble'
+               ELSE 'enough_time'
+           END AS clock,
+           CASE WHEN clock_before IS NULL THEN NULL {" ".join(think)} END AS think_time
     FROM (
         SELECT *,
                CASE WHEN color = 'white' THEN white_win ELSE 100 - white_win END AS mover_win
@@ -368,34 +405,83 @@ bucketed AS (
             FROM player_moves
         ) AS w
     ) AS m
-)
+)"""
+        return sql, params | {
+            "acc_scale": ACCURACY_SCALE,
+            "acc_decay": ACCURACY_DECAY,
+            "acc_offset": ACCURACY_OFFSET,
+            "harmonic_floor": HARMONIC_FLOOR,
+            "endgame_pieces": weak.ENDGAME_MAX_PIECES,
+            "opening_moves": weak.OPENING_MOVES,
+            "winning_from": weak.WINNING_FROM,
+            "losing_up_to": weak.LOSING_UP_TO,
+            "slope": WIN_CURVE_SLOPE,
+            "cp_clamp": CP_CLAMP,
+            "trouble_percent": tm.TIME_TROUBLE_PERCENT,
+        }
+
+    # -------------------------------------------------------------- move list ---
+
+    def moves(
+        self,
+        player_id: int,
+        filters: Filters = ALL_GAMES,
+        *,
+        dimension: str,
+        bucket: str,
+        label: str,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """The player's moves in one chart segment, e.g. think_time 30s_plus × blunder
+        (Phase 15: from a statistic to the positions behind it), newest first. Uses the
+        same move_facts as the statistics, so the list always matches the chart's count."""
+        if bucket not in MOVE_DIMENSIONS.get(dimension, ()):
+            raise ValueError(f"unknown {dimension!r} bucket: {bucket!r}")
+        if label not in MOVE_LABELS:
+            raise ValueError(f"unknown move label: {label!r}")
+        facts, params = self._move_facts(player_id, filters)
+        rows = self._session.execute(
+            text(f"""
+{facts}
+SELECT f.game_id, f.end_time, f.time_class, f.color, f.ply, f.initial_fen, f.san, f.uci,
+       f.label, f.eval_loss AS win_loss, f.time_spent_ms, f.clock_before AS clock_before_ms,
+       f.best_move_uci, opp.username AS opponent, ogp.rating_after AS opponent_rating,
+       count(*) OVER () AS total
+FROM move_facts AS f
+JOIN core.game_players AS ogp ON ogp.game_id = f.game_id AND ogp.color <> f.color
+JOIN core.players AS opp ON opp.id = ogp.player_id
+WHERE f.{dimension} = :bucket AND f.label = :label
+ORDER BY f.end_time DESC, f.game_id DESC, f.ply
+LIMIT :limit
+"""),
+            params | {"bucket": bucket, "label": label, "limit": limit},
+        ).mappings()
+        moves = []
+        total = 0
+        for row in rows:
+            total = row["total"]
+            move = {k: v for k, v in row.items() if k not in ("total", "initial_fen")}
+            white_first = row["initial_fen"].split()[1] == "w"
+            move["move_number"] = weak.move_number(row["ply"], white_first)
+            moves.append(move)
+        return {"total": total, "moves": moves}
+
+    # ------------------------------------------------------------- weaknesses ---
+
+    def weaknesses(self, player_id: int, filters: Filters = ALL_GAMES) -> dict[str, Any]:
+        """Where errors happen (ADR-030, definitions in analytics/weaknesses.py): the
+        player's analysed moves by game phase and by position, and games by opponent
+        strength. Moves exclude forced ones, as for accuracy."""
+        facts, params = self._move_facts(player_id, filters)
+        rows = self._session.execute(
+            text(f"""
+{facts}
 SELECT GROUPING(phase) = 1 AS by_position, coalesce(phase, position) AS bucket,
-       count(*) AS moves,
-       count(*) FILTER (WHERE label = 'great') AS great,
-       count(*) FILTER (WHERE label = 'best') AS best,
-       count(*) FILTER (WHERE label = 'excellent') AS excellent,
-       count(*) FILTER (WHERE label = 'good') AS good,
-       count(*) FILTER (WHERE label = 'inaccuracy') AS inaccuracies,
-       count(*) FILTER (WHERE label = 'mistake') AS mistakes,
-       count(*) FILTER (WHERE label = 'blunder') AS blunders,
-       round(((avg(accuracy) + count(*) / sum(1 / greatest(accuracy, :harmonic_floor))) / 2
-             )::numeric, 1) AS accuracy
-FROM bucketed
+       count(*) AS moves, {_LABEL_COUNTS}, {_MOVES_ACCURACY}
+FROM move_facts
 GROUP BY GROUPING SETS ((phase), (position))
 """),
-            params
-            | {
-                "acc_scale": ACCURACY_SCALE,
-                "acc_decay": ACCURACY_DECAY,
-                "acc_offset": ACCURACY_OFFSET,
-                "harmonic_floor": HARMONIC_FLOOR,
-                "endgame_pieces": weak.ENDGAME_MAX_PIECES,
-                "opening_moves": weak.OPENING_MOVES,
-                "winning_from": weak.WINNING_FROM,
-                "losing_up_to": weak.LOSING_UP_TO,
-                "slope": WIN_CURVE_SLOPE,
-                "cp_clamp": CP_CLAMP,
-            },  # fmt: skip
+            params,
         ).all()
         by_phase = {r.bucket: r for r in rows if not r.by_position}
         by_position = {r.bucket: r for r in rows if r.by_position}
@@ -404,14 +490,13 @@ GROUP BY GROUPING SETS ((phase), (position))
             "by_position": [
                 _move_bucket("position", p, by_position.get(p)) for p in weak.POSITIONS
             ],
-            "by_opponent": self._by_opponent(player_id, filters, cte, params),
+            "by_opponent": self._by_opponent(player_id, filters),
         }
 
-    def _by_opponent(
-        self, player_id: int, filters: Filters, cte: str, params: dict[str, Any]
-    ) -> list[dict[str, Any]]:
+    def _by_opponent(self, player_id: int, filters: Filters) -> list[dict[str, Any]]:
         """Results (all games) and accuracy (analysed games) per opponent-strength band,
         on estimated pre-game ratings (analytics/weaknesses.py)."""
+        cte, params = self._player_games(player_id, filters)
         rows = self._session.execute(
             text(f"""
 WITH previous AS (
@@ -462,71 +547,24 @@ WHERE p.rating_before IS NOT NULL AND m.rating_after IS NOT NULL
         analytics/time_management.py): the player's analysed moves by clock left and by
         think time, and timed games by whether they reached time trouble. Daily games are
         left out: they have no single clock."""
-        cte, params = self._player_games(player_id, filters)
-        params |= {"trouble_percent": tm.TIME_TROUBLE_PERCENT}
-        think_cases = []
-        for i, (name, upper) in enumerate(tm.THINK_TIME_BUCKETS):
-            if upper is None:
-                think_cases.append(f"ELSE '{name}'")
-            else:
-                think_cases.append(f"WHEN time_spent_ms < :think_{i} THEN '{name}'")
-                params[f"think_{i}"] = upper * 1000
+        facts, params = self._move_facts(player_id, filters)
         rows = self._session.execute(
             text(f"""
-WITH {cte},
-{_CHOSEN_ANALYSES},
-player_moves AS (
-    SELECT l.game_id, mc.label, m.base_seconds, gm.time_spent_ms,
-           greatest(0, least(100, :acc_scale * exp(-:acc_decay * mc.eval_loss) + :acc_offset))
-               AS accuracy,
-           -- The clock when the player started thinking (increment earned taken back off).
-           gm.clock_ms + gm.time_spent_ms - coalesce(m.increment_seconds, 0) * 1000
-               AS clock_before
-    FROM labelled AS l
-    JOIN player_games AS m ON m.game_id = l.game_id
-    JOIN analysis.move_classifications AS mc
-      ON mc.game_analysis_id = l.analysis_id AND mc.classifier_version = l.classifier_version
-    JOIN core.game_moves AS gm ON gm.game_id = l.game_id AND gm.ply = mc.ply
-    WHERE ((mc.ply % 2 = 1) = (split_part(m.initial_fen, ' ', 2) = 'w')) = (m.color = 'white')
-      AND mc.label <> 'forced'
-      AND m.time_class <> 'daily' AND m.base_seconds IS NOT NULL
-      AND gm.clock_ms IS NOT NULL AND gm.time_spent_ms IS NOT NULL
-),
-bucketed AS (
-    SELECT game_id, label, accuracy,
-           -- bigint: milliseconds × 100 overflows an integer for long time controls
-           CASE WHEN clock_before::bigint * 100 < :trouble_percent * base_seconds::bigint * 1000
-                THEN 'time_trouble' ELSE 'enough_time' END AS clock,
-           CASE {" ".join(think_cases)} END AS think_time
-    FROM player_moves
-)
+{facts}
 SELECT GROUPING(clock) = 0 AS by_clock, GROUPING(think_time) = 0 AS by_think_time,
        coalesce(clock, think_time) AS bucket,
        count(*) AS moves, count(DISTINCT game_id) AS games,
-       count(*) FILTER (WHERE label = 'great') AS great,
-       count(*) FILTER (WHERE label = 'best') AS best,
-       count(*) FILTER (WHERE label = 'excellent') AS excellent,
-       count(*) FILTER (WHERE label = 'good') AS good,
-       count(*) FILTER (WHERE label = 'inaccuracy') AS inaccuracies,
-       count(*) FILTER (WHERE label = 'mistake') AS mistakes,
-       count(*) FILTER (WHERE label = 'blunder') AS blunders,
-       round(((avg(accuracy) + count(*) / sum(1 / greatest(accuracy, :harmonic_floor))) / 2
-             )::numeric, 1) AS accuracy
-FROM bucketed
+       {_LABEL_COUNTS}, {_MOVES_ACCURACY}
+FROM move_facts
+WHERE clock IS NOT NULL  -- timed games only: daily games have no single clock
 GROUP BY GROUPING SETS ((clock), (think_time), ())
 """),
-            params
-            | {
-                "acc_scale": ACCURACY_SCALE,
-                "acc_decay": ACCURACY_DECAY,
-                "acc_offset": ACCURACY_OFFSET,
-                "harmonic_floor": HARMONIC_FLOOR,
-            },  # fmt: skip
+            params,
         ).all()
         by_clock = {r.bucket: r for r in rows if r.by_clock}
         by_think = {r.bucket: r for r in rows if r.by_think_time}
         everything = next((r for r in rows if not (r.by_clock or r.by_think_time)), None)
-        games = self._time_trouble_games(cte, params)
+        games = self._time_trouble_games(player_id, filters)
         timed = sum(row["games"] for row in games)
         return {
             "coverage": _coverage(everything.games if everything else 0, timed),
@@ -538,8 +576,9 @@ GROUP BY GROUPING SETS ((clock), (think_time), ())
             "games": games,
         }
 
-    def _time_trouble_games(self, cte: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+    def _time_trouble_games(self, player_id: int, filters: Filters) -> list[dict[str, Any]]:
         """Results of the timed games that reached time trouble, and of the others."""
+        cte, params = self._player_games(player_id, filters)
         rows = self._session.execute(
             text(f"""
 WITH {cte},
@@ -562,7 +601,11 @@ SELECT reached, count(*) AS games,
        count(*) FILTER (WHERE outcome = 'loss') AS losses
 FROM per_game GROUP BY reached
 """),
-            params | {"out_of_time": list(tm.OUT_OF_TIME)},
+            params
+            | {
+                "out_of_time": list(tm.OUT_OF_TIME),
+                "trouble_percent": tm.TIME_TROUBLE_PERCENT,
+            },  # fmt: skip
         ).all()
         by_reached = {row.reached: row for row in rows}
         empty = _Record(games=0, wins=0, draws=0, losses=0)
@@ -640,6 +683,15 @@ MOVE_KINDS = (
     ("mistakes", "mistake"),
     ("blunders", "blunder"),
 )
+
+# The move list's segments: per dimension of move_facts, its buckets (in chart order).
+MOVE_DIMENSIONS: dict[str, tuple[str, ...]] = {
+    "phase": weak.PHASES,
+    "position": weak.POSITIONS,
+    "clock": tm.CLOCK_BUCKETS,
+    "think_time": tuple(name for name, _ in tm.THINK_TIME_BUCKETS),
+}
+MOVE_LABELS = tuple(label for _, label in MOVE_KINDS)
 
 
 def _move_bucket(key: str, name: str, row: Any) -> dict[str, Any]:

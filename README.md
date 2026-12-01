@@ -36,10 +36,7 @@ talks to the backend only over HTTP.
 
 **V2, still to come:**
 
-- **Phase 14 – MultiPV 2** (in progress): the engine's second-best move too, so a position
-  with only one good move is recognised (Great moves now; Brilliant, which also needs a
-  sacrifice rule, later).
-- **Phase 15 – Study your positions** (requested 2026-12-01). Long thinks that still end in
+- **Phase 15 – Study your positions** (requested 2026-12-01; in progress). Long thinks that still end in
   a blunder are the positions most worth studying: the player saw that the position was
   critical but didn't solve it. The flow:
   1. On a chart segment, e.g. *Time → By time spent on the move → 30 s + → Blunder*, click
@@ -174,6 +171,7 @@ versioned under `/api/v1`; `/health` and `/health/ready` are not.
 | GET | `/api/v1/players/{username}/stats/accuracy-by-month` | Accuracy and errors per calendar month (UTC), with each month's coverage |
 | GET | `/api/v1/players/{username}/stats/weaknesses` | Share of each move label (best … blunder) by game phase and by position, results and accuracy by opponent strength |
 | GET | `/api/v1/players/{username}/stats/countries` | Results and accuracy by the opponent's country, with how many games have one yet |
+| GET | `/api/v1/players/{username}/stats/moves` | The moves behind one chart segment (e.g. `dimension=think_time&bucket=30s_plus&label=blunder`), newest first, with the engine's best move |
 | GET | `/api/v1/players/{username}/stats/time` | Share of each move label by clock left and by think time, results of games that reached time trouble |
 | POST | `/api/v1/games/{game_id}/analysis` | Queue a Stockfish analysis → `202` + job (duplicates return the same job) |
 | GET | `/api/v1/games/{game_id}/analysis` | Evaluation of every position and a label for every move (`404` until analysed) |
