@@ -3,7 +3,7 @@
 import altair as alt
 import streamlit as st
 
-from dashboard import analyse_all
+from dashboard import analyse_all, move_list
 from dashboard.stats import (
     ERROR_COLORS,
     MONTH_YEAR,
@@ -128,18 +128,21 @@ def _weaknesses(weaknesses: dict) -> None:
         st.caption("No analysed games yet.")
     else:
         left, right = st.columns(2)
-        left.altair_chart(
+        by_phase = left.altair_chart(
             label_mix_chart(weaknesses["by_phase"], "phase", PHASES, "By game phase"),
-            width="stretch",
-        )
-        right.altair_chart(
+            width="stretch", on_select="rerun", key="mix:phase",
+        )  # fmt: skip
+        by_position = right.altair_chart(
             label_mix_chart(
                 weaknesses["by_position"], "position", POSITIONS, "By position before the move"
             ),
-            width="stretch",
-        )
+            width="stretch", on_select="rerun", key="mix:position",
+        )  # fmt: skip
+        move_list.render(by_phase, "phase")
+        move_list.render(by_position, "position")
         st.caption(
-            "Every move you made, by label: share of your moves, so phases of different "
+            "Click a segment to list those moves. Every move you made, by label: share of "
+            "your moves, so phases of different "
             "length compare fairly; green = good moves, red = errors. Opening = "
             "your first 10 moves; endgame = 6 or fewer queens, rooks, bishops and knights "
             "left. Winning / losing = the engine gave you ≥ 70 % / ≤ 30 % before the move. "

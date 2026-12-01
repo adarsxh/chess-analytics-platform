@@ -14,6 +14,7 @@ from dashboard import session
 from dashboard.api import ApiError, NotFound
 from dashboard.tables import ERROR_KINDS, MOVE_KINDS, OUTCOMES, label_mix_frame
 
+SEGMENT = "segment"  # the click selection on label charts; its value opens the move list
 OUTCOME_COLORS = alt.Scale(domain=OUTCOMES, range=["#4c9a5b", "#9e9e9e", "#c4524a"])
 # Move labels are an ordered scale, so a diverging palette: one green ramp for good moves
 # (great, best, excellent),
@@ -89,6 +90,7 @@ def label_mix_chart(
     names = list(MOVE_KINDS.values())
     colors = alt.Scale(domain=names, range=list(LABEL_COLORS.values()))
     bucket = key.replace("_", " ").capitalize()
+    segment = alt.selection_point(name=SEGMENT, fields=["bucket_id", "label_id"], on="click")
     return (
         alt.Chart(frame)
         .mark_bar()
@@ -96,15 +98,17 @@ def label_mix_chart(
             y=alt.Y(f"{key}:N", sort=order, title=None),
             x=alt.X(
                 "per_100:Q", stack="zero", title="% of your moves", scale=alt.Scale(domain=[0, 100])
-            ),  # fmt: skip
+            ),
             color=alt.Color(
                 "label:N",
                 title=None,
                 sort=names,
                 scale=colors,
                 legend=alt.Legend(orient="bottom", columns=3),
-            ),  # fmt: skip
+            ),
             order=alt.Order("rank:Q"),
+            # The clicked segment stays bright, the rest fades: the list below is for it.
+            opacity=alt.condition(segment, alt.value(1.0), alt.value(0.35)),
             tooltip=[
                 alt.Tooltip(f"{key}:N", title=bucket),
                 alt.Tooltip("label:N", title="Move"),
@@ -113,6 +117,7 @@ def label_mix_chart(
                 alt.Tooltip("accuracy:Q", title="Accuracy %"),
             ],
         )
+        .add_params(segment)
         # A height per bar, not in total: Streamlit 1.67 squeezes a fixed-height chart with
         # categories on the y axis to zero (seen in the browser; AppTest can't show it).
         .properties(title=title, height=alt.Step(36))

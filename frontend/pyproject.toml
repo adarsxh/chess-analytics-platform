@@ -7,6 +7,7 @@ description = "Streamlit dashboard for the Chess Analytics API."
 requires-python = ">=3.13"
 dependencies = [
     "altair>=6.3.0",
+    "chess>=1.11.2",
     "httpx2>=2.16.2",
     "pandas>=3.1.1",
     "streamlit>=1.67.0",
