@@ -67,11 +67,7 @@ def _errors(time: dict) -> None:
     in_trouble = next(r for r in time["by_clock"] if r["clock"] == "time_trouble")["moves"]
     moves = sum(r["moves"] for r in time["by_clock"])
     st.caption(
-        "Click a segment to list those moves. Every move you made, by label (share of your "
-        "moves), over "
-        f"{coverage['analysed_games']:,} analysed timed games "
-        f"({coverage['percent']} % of them); {in_trouble:,} of {moves:,} moves were made in "
-        "time trouble. Long thinks go with more errors partly because hard positions take "
-        "longer: the chart shows where errors happen, not that thinking causes them. In time "
-        "trouble the game is often already decided, which leaves little win chance to lose."
+        f"Click a segment to see those moves. {in_trouble:,} of your {moves:,} moves were made "
+        "in time trouble. Hard positions take longer, so long thinks and errors go together: "
+        "it doesn't mean thinking causes them."
     )

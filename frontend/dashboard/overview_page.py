@@ -3,15 +3,17 @@
 import altair as alt
 import streamlit as st
 
+from dashboard import insights, move_list
 from dashboard.stats import OUTCOME_COLORS, load, time_axis
 from dashboard.tables import COLORS, OUTCOMES, TIME_CLASSES, rating_frame, results_frame
 
 
 def render() -> None:
-    loaded = load("Overview", "rating-history", "accuracy")
+    loaded = load("Overview", "rating-history", "accuracy", "weaknesses", "time", "openings")
     if loaded is None:
         return
     _headline(loaded["overview"], loaded["accuracy"])
+    _findings(loaded.views)
     _results(loaded["overview"])
     _rating_history(loaded["rating-history"])
 
@@ -24,14 +26,44 @@ def _headline(overview: dict, accuracy: dict) -> None:
     columns[2].metric(
         "Accuracy",
         f"{summary['accuracy']} %" if summary["accuracy"] is not None else "–",
-        help="This project's accuracy (ADR-026), not Chess.com's",
+        help="Our own accuracy from Stockfish, not Chess.com's",
     )
     columns[3].metric("Blunders / game", summary["blunders_per_game"] or "–")
-    st.caption(
-        f"{total['wins']:,} wins · {total['draws']:,} draws · {total['losses']:,} losses. "
-        f"Accuracy and errors cover {coverage['analysed_games']:,} of {coverage['total_games']:,}"
-        f" games ({coverage['percent']} %): only analysed games have engine statistics."
-    )
+    analysed = (
+        "" if coverage["analysed_games"] == coverage["total_games"]
+        else f" · accuracy from {coverage['analysed_games']:,} analysed games"
+    )  # fmt: skip
+    words = (("wins", "win"), ("draws", "draw"), ("losses", "loss"))
+    record = " · ".join(_count(total[key], word) for key, word in words)
+    st.caption(record + analysed)
+
+
+def _count(n: int, word: str) -> str:
+    plural = word + ("es" if word.endswith("s") else "s")
+    return f"{n:,} {word if n == 1 else plural}"
+
+
+def _findings(views: dict) -> None:
+    """What stands out, in plain words, each with a way to look closer."""
+    found = insights.findings(views)
+    if not found:
+        return
+    st.subheader("What stands out")
+    columns = st.columns(2)
+    for i, finding in enumerate(found):
+        with columns[i % 2].container(border=True):
+            st.markdown(f"**{finding.title}**")
+            st.markdown(finding.text)
+            if st.button(f"{finding.link} →", key=f"finding:{i}", type="tertiary"):
+                _open(finding)
+
+
+def _open(finding: insights.Finding) -> None:
+    from dashboard import navigation  # navigation imports this page: import late
+
+    if finding.segment is not None:
+        move_list.preselect(*finding.segment)
+    st.switch_page(getattr(navigation, finding.page.upper()))
 
 
 def _results(overview: dict) -> None:
