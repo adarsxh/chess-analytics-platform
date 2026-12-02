@@ -182,8 +182,8 @@ after each sync).
 **Clicking a segment** of a move chart (Accuracy, Time) lists those moves, e.g. every
 blunder after a 30 s+ think; selecting one opens it on the study board.
 **Games**: the player's games; select one to open it. **Game**: both sides'
-accuracy, the evaluation over the game with Great moves and errors marked, every move with
-its label, and an *Analyse* button for games outside the latest 20. Opened at a move
+accuracy, the evaluation over the game with your Great moves and errors marked, your moves
+with their labels (a switch adds your opponent's), and an *Analyse* button for games outside the latest 20. Opened at a move
 (`?ply=`), it starts with the **study board**: the position before the move from the
 mover's side, the move played as an arrow, the engine's best move and line hidden until
 *Show best move*, and back / forward through the game. *Sync from Chess.com* in the sidebar

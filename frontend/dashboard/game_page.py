@@ -45,12 +45,37 @@ def render() -> None:
         return
     if not _analysis_ready(analysis, job_key, game_id):
         return
+    mine = my_color(game, session.selection())
+    colors = _shown_colors(mine)
     ply = _study_ply(len(game["moves"]))
     if ply is not None:
-        study.render(game, analysis, ply)
+        study.render(game, analysis, ply, colors=colors)
     _accuracy(analysis)
-    _evaluation(analysis, game["initial_fen"])
-    _moves(analysis, game["initial_fen"])
+    _evaluation(analysis, game["initial_fen"], colors)
+    _moves(analysis, game["initial_fen"], colors)
+
+
+def my_color(game: dict, selected: session.Selection | None) -> str | None:
+    """The sidebar player's colour in this game, or None if they didn't play in it."""
+    if selected is None:
+        return None
+    for color in ("white", "black"):
+        if game[color]["username"].lower() == selected.username.lower():
+            return color
+    return None
+
+
+def _shown_colors(mine: str | None) -> tuple[str, ...]:
+    """Whose moves the chart, table and study board show: only yours by default."""
+    if mine is None:  # someone else's game: both sides, nothing to filter
+        return ("white", "black")
+    both = st.toggle(
+        "Show opponent's moves too",
+        value=False,
+        key="game:both_sides",
+        help="By default only your moves are marked, listed and stepped through.",
+    )
+    return ("white", "black") if both else (mine,)
 
 
 def _game_id() -> int | None:
@@ -126,11 +151,12 @@ def _accuracy(analysis: dict) -> None:
                  f"nodes per position · classifier v{analysis['classifier_version']}")  # fmt: skip
 
 
-def _evaluation(analysis: dict, initial_fen: str) -> None:
+def _evaluation(analysis: dict, initial_fen: str, colors: tuple[str, ...]) -> None:
     st.subheader("Evaluation")
     evals = eval_frame(analysis["positions"], initial_fen)
     moves = moves_frame(analysis["moves"], initial_fen)
-    marked = moves[moves["label"].isin(MARKED)].merge(evals, on="ply")
+    shown = moves["label"].isin(MARKED) & moves["color"].isin(colors)
+    marked = moves[shown].merge(evals, on="ply")
     line = (
         alt.Chart(evals)
         .mark_area(line=True, opacity=0.25)
@@ -158,9 +184,10 @@ def _evaluation(analysis: dict, initial_fen: str) -> None:
     )
 
 
-def _moves(analysis: dict, initial_fen: str) -> None:
-    st.subheader("Moves")
+def _moves(analysis: dict, initial_fen: str, colors: tuple[str, ...]) -> None:
+    st.subheader("Moves" if len(colors) == 2 else "Your moves")
     frame = moves_frame(analysis["moves"], initial_fen)
+    frame = frame[frame["color"].isin(colors)]
     st.dataframe(
         frame.drop(columns="ply"),
         hide_index=True,

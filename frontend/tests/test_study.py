@@ -151,6 +151,28 @@ def test_the_game_page_opens_at_the_move_and_hides_the_answer(api: FakeApi) -> N
     assert not app.subheader[0].value.startswith("Study")
 
 
+def test_back_and_next_step_through_my_moves_only(api: FakeApi) -> None:
+    app = AppTest.from_function(game_script, default_timeout=30)
+    app.session_state["open_game"] = 7
+    app.session_state["study_ply"] = 3
+    app.session_state["username"] = "me"  # White
+    app.run()
+
+    next(b for b in app.button if b.label == "Next ▶").click().run()
+    assert app.query_params["ply"] == "5"  # 3.Bc4: Black's 2...Nc6 skipped
+    assert next(b for b in app.button if b.label == "Next ▶").disabled  # my last move
+    next(b for b in app.button if b.label == "◀ Back").click().run()
+    assert app.query_params["ply"] == "3"
+
+
+def test_stepped_plies() -> None:
+    assert study.stepped_plies(GAME, ("white",)) == [1, 3, 5]
+    assert study.stepped_plies(GAME, ("black",)) == [2, 4]
+    assert study.stepped_plies(GAME, ("white", "black")) == [1, 2, 3, 4, 5]
+    black_starts = {**GAME, "initial_fen": START.replace(" w ", " b ")}
+    assert study.stepped_plies(black_starts, ("black",)) == [1, 3, 5]
+
+
 def test_a_ply_outside_the_game_shows_the_plain_game(api: FakeApi) -> None:
     app = AppTest.from_function(game_script, default_timeout=30)
     app.session_state["open_game"] = 7

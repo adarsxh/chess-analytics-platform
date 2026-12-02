@@ -96,8 +96,12 @@ def evaluation(position: StudyPosition) -> str:
     return f"{position.score_cp * sign / 100:+.2f}"
 
 
-def render(game: dict, analysis: dict, ply: int) -> None:
+def render(
+    game: dict, analysis: dict, ply: int, *, colors: tuple[str, ...] = ("white", "black")
+) -> None:
+    """`colors`: whose moves Back / Next step to (only yours by default on the game page)."""
     position = study_position(game, analysis, ply)
+    steps = stepped_plies(game, colors)
     key = f"study:show:{game['game_id']}:{ply}"
     show = st.session_state.get(key, False)
     st.subheader(f"Study: move {position.move_number} · {position.mover} to play")
@@ -129,14 +133,25 @@ def render(game: dict, analysis: dict, ply: int) -> None:
             if st.button("Show best move", type="primary", key=f"{key}:show"):
                 st.session_state[key] = True
                 st.rerun()
+        before = [p for p in steps if p < ply]
+        after = [p for p in steps if p > ply]
         back, forward, close = st.columns(3)
-        if back.button("◀ Back", disabled=ply <= 1, key=f"{key}:back"):
-            _go_to(ply - 1)
-        if forward.button("Next ▶", disabled=ply >= len(game["moves"]), key=f"{key}:next"):
-            _go_to(ply + 1)
+        if back.button("◀ Back", disabled=not before, key=f"{key}:back"):
+            _go_to(before[-1])
+        if forward.button("Next ▶", disabled=not after, key=f"{key}:next"):
+            _go_to(after[0])
         if close.button("Close", key=f"{key}:close"):
             _go_to(None)
     st.caption("Blue arrow: the move played. Green: the engine's best move, once shown.")
+
+
+def stepped_plies(game: dict, colors: tuple[str, ...]) -> list[int]:
+    """The plies Back / Next visit: the moves made by `colors`."""
+    white_first = game["initial_fen"].split()[1] == "w"
+    return [
+        ply for ply in range(1, len(game["moves"]) + 1)
+        if ("white" if (ply % 2 == 1) == white_first else "black") in colors
+    ]  # fmt: skip
 
 
 def _go_to(ply: int | None) -> None:
