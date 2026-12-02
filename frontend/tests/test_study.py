@@ -182,6 +182,37 @@ def test_back_and_next_step_through_my_moves_only(api: FakeApi) -> None:
     assert app.query_params["ply"] == "3"
 
 
+def test_the_board_says_which_side_is_mine_and_keeps_it_at_the_bottom(api: FakeApi) -> None:
+    app = AppTest.from_function(game_script, default_timeout=30)
+    app.session_state["open_game"] = 7
+    app.session_state["study_ply"] = 3
+    app.session_state["username"] = "me"  # White
+    app.run()
+
+    assert app.subheader[0].value == "Study: move 2. · your move (White)"
+    shown = [m.value for m in app.markdown]
+    assert "You are playing **White** ⚪" in shown
+    assert shown[:2] == ["⚫ Black · **them** (750)",
+                         "⚪ White · **me** (750) · you · to move"]  # top, bottom  # fmt: skip
+
+    # With the opponent's moves shown, their move keeps my side at the bottom.
+    app.toggle[0].set_value(True).run()
+    next(b for b in app.button if b.label == "Next ▶").click().run()
+    assert app.subheader[0].value == "Study: move 2... · opponent's move (Black)"
+    shown = [m.value for m in app.markdown]
+    assert shown[:2] == ["⚫ Black · **them** (750) · to move", "⚪ White · **me** (750) · you"]
+
+
+def test_without_knowing_me_the_side_to_move_is_at_the_bottom() -> None:
+    position = study.study_position(GAME, ANALYSIS, 4)  # Black to move
+    mine = study.board_svg(position, show_best=False, bottom="white")
+    default = study.board_svg(position, show_best=False)
+    (_, wy), (_, dy) = square_xy(mine, "a1"), square_xy(default, "a1")
+    assert wy > dy  # White at the bottom: a1 low; Black at the bottom (default): a1 high
+    strip = study.player_strip(GAME, "black", None, to_move=True)
+    assert strip == "⚫ Black · **them** (750) · to move"
+
+
 def test_stepped_plies() -> None:
     assert study.stepped_plies(GAME, ("white",)) == [1, 3, 5]
     assert study.stepped_plies(GAME, ("black",)) == [2, 4]

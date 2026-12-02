@@ -76,14 +76,21 @@ def study_position(game: dict, analysis: dict, ply: int) -> StudyPosition:
     )  # fmt: skip
 
 
-def board_svg(position: StudyPosition, *, show_best: bool, size: int = 440) -> str:
+CHIPS = {"white": "⚪", "black": "⚫"}
+
+
+def board_svg(
+    position: StudyPosition, *, show_best: bool, size: int = 440, bottom: str | None = None
+) -> str:
+    """`bottom`: the colour shown at the bottom (yours); by default the side to move."""
     """The board from the mover's side: the move played, and the best move if shown."""
     arrows = [chess.svg.Arrow(position.played.from_square, position.played.to_square,
                               color=PLAYED_COLOR)]  # fmt: skip
     if show_best and position.best is not None and position.best != position.played:
         arrows.append(chess.svg.Arrow(position.best.from_square, position.best.to_square,
                                       color=BEST_COLOR))  # fmt: skip
-    return chess.svg.board(position.board, orientation=position.board.turn, arrows=arrows,
+    orientation = position.board.turn if bottom is None else bottom == "white"
+    return chess.svg.board(position.board, orientation=orientation, arrows=arrows,
                            size=size)  # fmt: skip
 
 
@@ -99,17 +106,32 @@ def evaluation(position: StudyPosition) -> str:
 
 
 def render(
-    game: dict, analysis: dict, ply: int, *, colors: tuple[str, ...] = ("white", "black")
+    game: dict,
+    analysis: dict,
+    ply: int,
+    *,
+    colors: tuple[str, ...] = ("white", "black"),
+    mine: str | None = None,
 ) -> None:
-    """`colors`: whose moves Back / Next step to (only yours by default on the game page)."""
+    """`colors`: whose moves Back / Next step to (only yours by default on the game page).
+    `mine`: your colour in this game, if you played it: the board then always shows your
+    side at the bottom, with the players' names and colours above and below it."""
     position = study_position(game, analysis, ply)
     steps = stepped_plies(game, colors)
     key = f"study:show:{game['game_id']}:{ply}"
     show = st.session_state.get(key, False)
-    st.subheader(f"Study: move {position.move_number} · {position.mover} to play")
+    mover = position.mover.lower()
+    st.subheader(f"Study: move {position.move_number} · {_whose_move(mover, mine)}")
+    bottom = mine or mover
+    top = "black" if bottom == "white" else "white"
     left, right = st.columns([3, 2])
-    left.image(board_svg(position, show_best=show))
+    with left:
+        st.markdown(player_strip(game, top, mine, to_move=mover == top))
+        st.image(board_svg(position, show_best=show, bottom=bottom))
+        st.markdown(player_strip(game, bottom, mine, to_move=mover == bottom))
     with right:
+        if mine is not None:
+            st.markdown(f"You are playing **{mine.title()}** {CHIPS[mine]}")
         symbol = LABEL_SYMBOLS.get(position.label or "", "")
         lost = "" if position.win_loss is None else f" · {position.win_loss:.1f} % win chance lost"
         st.markdown(f"Played **{position.san}{symbol}** ({position.label or 'not labelled'})"
@@ -149,6 +171,23 @@ def render(
 
 
 EXPLAINED = ("great", "inaccuracy", "mistake", "blunder")
+
+
+def _whose_move(mover: str, mine: str | None) -> str:
+    if mine is None:
+        return f"{mover.title()} to play"
+    return f"your move ({mover.title()})" if mover == mine else f"opponent's move ({mover.title()})"
+
+
+def player_strip(game: dict, color: str, mine: str | None, *, to_move: bool) -> str:
+    """'⚫ Black · **name** (801) · you · to move': one player, beside their side of the
+    board. The colour is also written out: a black disc is hard to see on a dark theme."""
+    side = game[color]
+    rating = f" ({side['rating_after']})" if side.get("rating_after") else ""
+    tags = [" · you"] if color == mine else []
+    if to_move:
+        tags.append(" · to move")
+    return f"{CHIPS[color]} {color.title()} · **{side['username']}**{rating}{''.join(tags)}"
 
 
 def _why(game_id: int, position: StudyPosition) -> None:
