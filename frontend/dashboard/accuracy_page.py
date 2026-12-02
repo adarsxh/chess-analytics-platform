@@ -40,7 +40,7 @@ def _summary(accuracy: dict) -> None:
     columns[0].metric(
         "Accuracy",
         f"{summary['accuracy']} %" if summary["accuracy"] is not None else "–",
-        help="This project's accuracy (ADR-026), not Chess.com's",
+        help="Our own accuracy from Stockfish, not Chess.com's",
     )
     for column, label, key in zip(
         columns[1:],
@@ -49,12 +49,9 @@ def _summary(accuracy: dict) -> None:
         strict=True,
     ):
         column.metric(label, summary[key] or "–")
-    st.caption(
-        f"Covers {coverage['analysed_games']:,} of {coverage['total_games']:,} games "
-        f"({coverage['percent']} %) matching the filters: only analysed games have engine "
-        "statistics. The latest 20 are analysed after each sync; older ones below, or one at "
-        "a time from the game page."
-    )
+    if coverage["analysed_games"] < coverage["total_games"]:
+        st.caption(f"From {coverage['analysed_games']:,} of {coverage['total_games']:,} games "
+                   f"({coverage['percent']} %): analyse the rest below.")  # fmt: skip
 
 
 def _by_month(months: list[dict]) -> None:
@@ -66,10 +63,7 @@ def _by_month(months: list[dict]) -> None:
     left, right = st.columns(2)
     left.altair_chart(accuracy_by_month_chart(frame), width="stretch")
     right.altair_chart(errors_by_month_chart(frame), width="stretch")
-    st.caption(
-        "One point per calendar month (UTC), over the games analysed in it; a bigger dot is "
-        "more games. Months with only a few analysed games are noisy."
-    )
+    st.caption("One point per month; a bigger dot is more games. Months with few games are noisy.")
 
 
 def _month_tooltip() -> list:
@@ -141,13 +135,9 @@ def _weaknesses(weaknesses: dict) -> None:
         move_list.render(by_phase, "phase")
         move_list.render(by_position, "position")
         st.caption(
-            "Click a segment to list those moves. Every move you made, by label: share of "
-            "your moves, so phases of different "
-            "length compare fairly; green = good moves, red = errors. Opening = "
-            "your first 10 moves; endgame = 6 or fewer queens, rooks, bishops and knights "
-            "left. Winning / losing = the engine gave you ≥ 70 % / ≤ 30 % before the move. "
-            "Errors are measured as lost win chance, so a lost position has little left to "
-            "lose and a winning one the most: costly errors cluster where you're ahead."
+            "Click a segment to see those moves. Opening: your first 10 moves · endgame: 6 or "
+            "fewer pieces besides kings and pawns · winning / losing: the engine gave you "
+            "≥ 70 % / ≤ 30 %. Lost positions show few errors: there's little left to lose."
         )
     st.markdown("**By opponent strength** (their rating minus yours, before the game)")
     st.dataframe(

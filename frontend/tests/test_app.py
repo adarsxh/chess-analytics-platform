@@ -234,12 +234,13 @@ def test_overview_shows_headline_results_and_rating(fake_api: FakeApi) -> None:
     assert app.header[0].value == "Overview · me"
     metrics = {m.label: m.value for m in app.metric}
     assert metrics["Games"] == "2" and metrics["Accuracy"] == "78.4 %"
-    assert "cover 1 of 2 games (50.0 %)" in app.caption[0].value
+    assert app.caption[0].value == "1 win · 0 draws · 1 loss · accuracy from 1 analysed games"
     assert len(app.get("vega_lite_chart")) == 3  # results x2, rating history
     assert [s.value for s in app.subheader] == [
         "Results by time class", "Results by colour", "Rating history",
     ]  # fmt: skip
-    assert views(fake_api) == {"overview", "rating-history", "accuracy"}
+    assert views(fake_api) == {"overview", "rating-history", "accuracy", "weaknesses", "time",
+                               "openings"}  # fmt: skip
 
 
 def test_openings_page_shows_only_openings(fake_api: FakeApi) -> None:
@@ -260,7 +261,7 @@ def test_accuracy_page_shows_error_rates_and_games(fake_api: FakeApi) -> None:
         "Accuracy": "78.4 %", "Inaccuracies / game": "2.00",
         "Mistakes / game": "0.00", "Blunders / game": "1.00",
     }  # fmt: skip
-    assert "Covers 1 of 2 games (50.0 %)" in app.caption[0].value
+    assert app.caption[0].value == "From 1 of 2 games (50.0 %): analyse the rest below."
     assert len(app.get("vega_lite_chart")) == 5  # by month x2, by phase/position, per game
     assert [s.value for s in app.subheader] == [
         "Analyse older games", "By month", "Good moves and errors",
@@ -284,7 +285,7 @@ def test_time_page_shows_time_trouble_and_errors_by_clock(fake_api: FakeApi) -> 
     }  # fmt: skip
     assert [s.value for s in app.subheader] == ["Your moves and the clock"]
     assert len(app.get("vega_lite_chart")) == 2
-    assert "5 of 30 moves were made in time trouble" in app.caption[1].value
+    assert "5 of your 30 moves were made in time trouble" in app.caption[1].value
     assert views(fake_api) == {"overview", "time"}
 
 

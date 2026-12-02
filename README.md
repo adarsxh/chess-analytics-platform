@@ -172,6 +172,7 @@ Accuracy is this project's own (ADR-026), so it differs from Chess.com's.
 A Streamlit app in `frontend/` (its own project and image; it reaches the backend only
 through the API, ADR-005 / ADR-027). Pick a player and optional time class / dates in the
 sidebar; they apply to every page. **Statistics** pages: *Overview* (headline numbers,
+*What stands out*: up to four findings in plain words, each opening the moves behind it;
 results by time class and colour, rating history), *Openings* (results per opening, as White
 and as Black) and *Accuracy* (accuracy, error rates by month, good moves and errors by game phase, winning
 or losing, opponent strength) and per analysed game, with how many

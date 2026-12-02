@@ -13,6 +13,13 @@ SYNC_JOB = "sync_job"
 
 st.set_page_config(page_title="Chess Analytics", page_icon="♟", layout="wide")
 
+# Keep the sidebar's choices across page switches: Streamlit forgets a widget's value when
+# code switches pages (st.switch_page, e.g. from an Overview finding) unless it is set
+# again on every run. The fields still show the old text, but pages would get nothing.
+for _key in ("username", "time_class", "dates"):
+    if _key in st.session_state:
+        st.session_state[_key] = st.session_state[_key]
+
 with st.sidebar:
     st.title("♟ Chess Analytics")
     st.text_input("Chess.com username", key="username", placeholder="e.g. hikaru")
@@ -32,4 +39,4 @@ with st.sidebar:
         jobs.start(SYNC_JOB, lambda: session.client().request_sync(selected.username))
         st.rerun()
 
-st.navigation(navigation.SECTIONS).run()
+st.navigation(navigation.SECTIONS, expanded=True).run()  # every section open

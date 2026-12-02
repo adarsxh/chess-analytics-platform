@@ -29,9 +29,28 @@ def selected_segment(event: Any) -> tuple[str, str] | None:
     return points[0]["bucket_id"], points[0]["label_id"]
 
 
+PRESELECTED = "move_list:preselected"  # (dimension, bucket, label) chosen on the Overview
+
+
+def preselect(dimension: str, bucket: str, label: str) -> None:
+    """Open this segment's list on its page without a click on the chart (Overview links)."""
+    st.session_state[PRESELECTED] = (dimension, bucket, label)
+
+
+def preselected(dimension: str) -> tuple[str, str] | None:
+    chosen = st.session_state.get(PRESELECTED)
+    if chosen is None or chosen[0] != dimension:
+        return None
+    return chosen[1], chosen[2]
+
+
 def render(event: Any, dimension: str, *, bucket_names: dict[str, str] | None = None) -> None:
     """Under a label chart: the moves of its clicked segment, if any."""
     segment = selected_segment(event)
+    if segment is not None:
+        st.session_state.pop(PRESELECTED, None)  # a click on the chart wins
+    else:
+        segment = preselected(dimension)
     if segment is None:
         return
     bucket, label = segment

@@ -6,3 +6,8 @@ address = "127.0.0.1"
 
 [browser]
 gatherUsageStats = false
+
+# One accent colour for buttons, toggles and links: the blue of the charts and of the
+# "move played" arrow. Streamlit's default red reads as "error" next to the study board.
+[theme]
+primaryColor = "#4c8bf5"

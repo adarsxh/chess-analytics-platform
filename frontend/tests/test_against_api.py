@@ -35,7 +35,8 @@ def test_overview_page_renders_real_responses() -> None:
     assert not app.exception and not app.error and not app.warning
     metrics = {m.label: m.value for m in app.metric}
     assert metrics["Games"] == "2"
-    assert "cover 2 of 2 games" in app.caption[0].value
+    caption = app.caption[0].value
+    assert "draw" in caption and "analysed" not in caption  # both games are analysed
     assert len(app.get("vega_lite_chart")) == 3
 
 
@@ -74,7 +75,6 @@ def test_openings_accuracy_and_time_pages_render_real_responses() -> None:
     accuracy.session_state["username"] = PLAYER
     accuracy.run()
     assert not accuracy.exception and not accuracy.error and not accuracy.warning
-    assert "Covers 2 of 2 games" in accuracy.caption[0].value
     assert len(accuracy.get("vega_lite_chart")) == 5  # by month x2, by phase/position, per game
     assert len(accuracy.dataframe) == 1  # by opponent strength
 
