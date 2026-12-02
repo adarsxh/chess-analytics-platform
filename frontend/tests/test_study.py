@@ -102,11 +102,22 @@ def test_increment(control: str, ms: int | None) -> None:
 
 
 class FakeApi:
+    def __init__(self) -> None:
+        self.explained: list[tuple[int, int]] = []
+
     def game(self, game_id):
         return GAME
 
     def analysis(self, game_id):
         return ANALYSIS
+
+    def explanation(self, game_id, ply):
+        self.explained.append((game_id, ply))
+        return {"game_id": game_id, "ply": ply, "label": "inaccuracy",
+                "headline": "Qh5 gets the queen out too early.",
+                "details": ["Your win chance: 52 % before, 40 % after.",
+                            "The engine's move was Nf3."],
+                "motifs": []}  # fmt: skip
 
 
 @pytest.fixture
@@ -135,8 +146,14 @@ def test_the_game_page_opens_at_the_move_and_hides_the_answer(api: FakeApi) -> N
     text = " ".join(m.value for m in app.markdown)
     assert "Played **Qh5?!** (inaccuracy) · 12.5 % win chance lost" in text
     assert "Best:" not in text and "Thought for 4.0 s, with 2:49 on the clock." in text
+    assert api.explained == [] and len(app.warning) == 0  # the explanation gives it away
 
     next(b for b in app.button if b.label == "Show best move").click().run()
+    assert api.explained == [(7, 3)]
+    assert app.warning[0].value == "**Qh5 gets the queen out too early.**"
+    shown = [m.value for m in app.markdown]
+    assert "- Your win chance: 52 % before, 40 % after." in shown
+    assert not any("The engine's move was" in m for m in shown)  # "Best: Nf3" says it
     text = " ".join(m.value for m in app.markdown)
     assert "Best: **Nf3** · evaluation +0.25" in text
     assert any("Engine line: 2. Nf3 Nc6 3. Bb5" in c.value for c in app.caption)

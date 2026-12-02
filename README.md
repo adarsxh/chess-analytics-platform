@@ -10,8 +10,8 @@ blunders and mistakes) through an API and a dashboard.
 > jobs, an HTTP API, Stockfish analysis with move classification and accuracy, and a
 > Streamlit dashboard (Phases 1–7). V2 in progress: Phase 8 (dashboard pages) and
 > Phases 9–15 ("Analyse all", accuracy by month, weaknesses, time management, opponent
-> countries, Great moves with MultiPV 2, studying positions on a board) done; see the
-> roadmap.
+> countries, Great moves with MultiPV 2, studying positions on a board) and 16 (why a move
+> is good or bad) done; see the roadmap.
 
 ## Architecture at a glance
 
@@ -37,8 +37,6 @@ talks to the backend only over HTTP.
 
 **V2, still to come:**
 
-- **Phase 16 – Why a move is good or bad** (in progress): tactics named from the engine's
-  lines (ADR-036).
 - **Phase 17 – Deeper openings:** opening statistics beyond Chess.com's names.
 
 ## Development setup
@@ -189,7 +187,8 @@ accuracy, the evaluation over the game with your Great moves and errors marked, 
 with their labels (a switch adds your opponent's), and an *Analyse* button for games outside the latest 20. Opened at a move
 (`?ply=`), it starts with the **study board**: the position before the move from the
 mover's side, the move played as an arrow, the engine's best move and line hidden until
-*Show best move*, and back / forward through the game. *Sync from Chess.com* in the sidebar
+*Show best move*, which also explains why the move was a blunder, mistake or Great move
+(ADR-036), and back / forward through the game. *Sync from Chess.com* in the sidebar
 queues a sync and follows it until it finishes.
 
 ```bash
