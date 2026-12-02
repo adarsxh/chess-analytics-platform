@@ -216,3 +216,19 @@ def test_sync_button_queues_and_follows_a_sync(api: FakeApi) -> None:
     api.job_status = "failed"
     app.run()
     assert app.sidebar.error[0].value == "Sync failed: boom"
+
+
+def test_the_game_page_shows_only_my_moves_unless_asked(api: FakeApi) -> None:
+    app = page(game_script, game_id=5, username="Me")  # White in this game, any case
+    assert not app.exception
+    assert app.dataframe[0].value["san"].tolist() == ["e4!!"]  # not Black's f6??
+    assert "Your moves" in [s.value for s in app.subheader]
+
+    app.toggle[0].set_value(True).run()
+    assert app.dataframe[0].value["san"].tolist() == ["e4!!", "f6??"]
+
+
+def test_someone_elses_game_shows_both_sides(api: FakeApi) -> None:
+    app = page(game_script, game_id=5, username="a_spectator")
+    assert len(app.toggle) == 0
+    assert app.dataframe[0].value["san"].tolist() == ["e4!!", "f6??"]
