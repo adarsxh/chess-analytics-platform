@@ -73,3 +73,9 @@ def test_an_unreachable_api_is_an_api_error() -> None:
     api, _ = client_for(refuse)
     with pytest.raises(ApiError, match="cannot reach the API"):
         api.player("me")
+
+
+def test_explanation_url() -> None:
+    api, seen = client_for(lambda r: httpx2.Response(200, json={"headline": "x"}))
+    assert api.explanation(42, 7) == {"headline": "x"}
+    assert seen[0].url.path == "/api/v1/games/42/moves/7/explanation"

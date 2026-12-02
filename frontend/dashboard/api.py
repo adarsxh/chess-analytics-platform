@@ -83,6 +83,10 @@ class ApiClient:
     def analysis(self, game_id: int) -> dict[str, Any]:
         return self._get(f"/api/v1/games/{game_id}/analysis")
 
+    def explanation(self, game_id: int, ply: int) -> dict[str, Any]:
+        """Why move `ply` is a blunder, mistake or Great move (ADR-036)."""
+        return self._get(f"/api/v1/games/{game_id}/moves/{ply}/explanation")
+
     def request_analysis(self, game_id: int) -> dict[str, Any]:
         return self._request("POST", f"/api/v1/games/{game_id}/analysis")
 

@@ -12,6 +12,8 @@ import chess
 import chess.svg
 import streamlit as st
 
+from dashboard import session
+from dashboard.api import ApiError
 from dashboard.stats import LABEL_COLORS
 from dashboard.tables import LABEL_SYMBOLS
 
@@ -117,6 +119,7 @@ def render(
                      else f", with {_clock(position.clock_before_ms)} on the clock")  # fmt: skip
             st.markdown(f"Thought for {position.time_spent_ms / 1000:.1f} s{clock}.")
         if show:
+            _why(game["game_id"], position)
             if position.best is None:
                 st.markdown("The engine has no best move here.")
             else:
@@ -143,6 +146,25 @@ def render(
         if close.button("Close", key=f"{key}:close"):
             _go_to(None)
     st.caption("Blue arrow: the move played. Green: the engine's best move, once shown.")
+
+
+EXPLAINED = ("great", "inaccuracy", "mistake", "blunder")
+
+
+def _why(game_id: int, position: StudyPosition) -> None:
+    """Why the move is an error or Great (ADR-036): only after "Show", it gives it away."""
+    if position.label not in EXPLAINED:
+        return
+    try:
+        why = session.client().explanation(game_id, position.ply)
+    except ApiError as exc:
+        st.caption(f"No explanation: {exc}")
+        return
+    box = st.success if position.label == "great" else st.warning
+    box(f"**{why['headline']}**")
+    for detail in why["details"]:
+        if not detail.startswith("The engine's move was"):  # the "Best:" line below says it
+            st.markdown(f"- {detail}")
 
 
 def stepped_plies(game: dict, colors: tuple[str, ...]) -> list[int]:
