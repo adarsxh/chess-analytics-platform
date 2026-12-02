@@ -1,4 +1,5 @@
-"""Single-game endpoints: the game itself, and its engine analysis."""
+"""Single-game endpoints: the game itself, its engine analysis, and why a move was good
+or bad (ADR-036)."""
 
 from decimal import Decimal
 from typing import Any
@@ -7,8 +8,14 @@ from fastapi import APIRouter, HTTPException, Response, status
 
 from chess_analytics.analytics.accuracy import game_accuracy
 from chess_analytics.api.dependencies import SessionDep, SessionFactoryDep
-from chess_analytics.api.schemas import AnalysisRequestedResponse, GameAnalysisResponse, GameDetail
+from chess_analytics.api.schemas import (
+    AnalysisRequestedResponse,
+    GameAnalysisResponse,
+    GameDetail,
+    MoveExplanation,
+)
 from chess_analytics.services.analyse import GameNotFoundError, request_analysis
+from chess_analytics.services.explain import NothingToExplainError, explain_move
 from chess_analytics.storage.repositories.jobs import JobRepository
 from chess_analytics.storage.repositories.queries import GameQueries
 
@@ -62,6 +69,20 @@ def get_game_analysis(game_id: int, session: SessionDep) -> GameAnalysisResponse
         status.HTTP_404_NOT_FOUND,
         detail=f"game {game_id} has not been analysed; POST to this URL to request it",
     )
+
+
+@router.get(
+    "/{game_id}/moves/{ply}/explanation",
+    response_model=MoveExplanation,
+    summary="Why a move is a blunder, a mistake or a Great move",
+)
+def get_move_explanation(game_id: int, ply: int, session: SessionDep) -> MoveExplanation:
+    """Built from the engine's stored lines (ADR-036). `ply` 1 is the first move. 404 if
+    the game, the move or a usable analysis doesn't exist."""
+    try:
+        return MoveExplanation(**explain_move(session, game_id, ply))
+    except NothingToExplainError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 def _accuracy_by_side(moves: list[dict[str, Any]]) -> dict[str, Decimal | None]:

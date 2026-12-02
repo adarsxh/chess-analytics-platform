@@ -29,7 +29,7 @@ talks to the backend only over HTTP.
 | Version | Focus |
 |---|---|
 | V1 | Chess.com ingestion, Stockfish analysis, basic dashboard |
-| V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), studying your own positions on a board, deeper openings (Phases 8–16) |
+| V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), studying your own positions on a board, deeper openings (Phases 8–17) |
 | V3 | Multiple platforms through additional ingestion adapters |
 | V4 | User accounts, auth, user-specific analytics, background processing |
 | V5 | Cloud deployment, managed DB, scalable workers, monitoring |
@@ -37,7 +37,9 @@ talks to the backend only over HTTP.
 
 **V2, still to come:**
 
-- **Phase 16 – Deeper openings:** opening statistics beyond Chess.com's names.
+- **Phase 16 – Why a move is good or bad** (in progress): tactics named from the engine's
+  lines (ADR-036).
+- **Phase 17 – Deeper openings:** opening statistics beyond Chess.com's names.
 
 ## Development setup
 
@@ -159,6 +161,7 @@ versioned under `/api/v1`; `/health` and `/health/ready` are not.
 | GET | `/api/v1/players/{username}/stats/time` | Share of each move label by clock left and by think time, results of games that reached time trouble |
 | POST | `/api/v1/games/{game_id}/analysis` | Queue a Stockfish analysis → `202` + job (duplicates return the same job) |
 | GET | `/api/v1/games/{game_id}/analysis` | Evaluation of every position and a label for every move (`404` until analysed) |
+| GET | `/api/v1/games/{game_id}/moves/{ply}/explanation` | Why a move is a blunder, mistake or Great move: the tactic, what it costs, what to play instead |
 | POST | `/api/v1/players/{username}/analysis` | "Analyse all": queue every game not yet analysed, behind other work → `202` + job |
 | GET | `/api/v1/players/{username}/analysis` | Analysis progress: total, analysed, queued and running games |
 | DELETE | `/api/v1/players/{username}/analysis` | Stop "Analyse all": withdraw its queued games (running ones finish) |
