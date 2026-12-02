@@ -1211,3 +1211,42 @@ study them on a board (requested 2026-12-01, after the think-time finding).
 ### Consequences
 - (+) From a statistic to the exact positions behind it in two clicks.
 - (−) The move list re-runs the per-move query (~0.5 s on 80,000 moves).
+
+## ADR-036: Explaining moves with tactics confirmed by the engine's lines
+
+- **Status:** Accepted · **Date:** 2026-12-03
+
+### Context
+The user wants to know *why* a move is a blunder or a Great move. Three ways were offered:
+facts from the engine's lines only, those facts plus named tactics, or an LLM writing a
+coach-style text. The user found facts alone too basic and chose named tactics.
+
+### Decision
+- `analytics/explain.py`, pure python-chess, from data already stored: the position, the
+  move, the engine's best and second-best line before it, and its best line after it.
+- **Tactics** are pattern checks: hanging piece, recapture, fork, discovered attack (and a
+  double attack with it), skewer, pin, mate and back-rank mate. Each names its target
+  squares, and **counts only if the engine's line actually captures one** (mates always
+  count): a pattern the line doesn't cash in is a false alarm.
+- **Errors:** headline in this order: a forced mate it allows, a confirmed tactic against
+  the player, material it loses (counted from before the move, so a trade isn't a loss),
+  then what was missed (a mate, a tactic or material the engine's move won that the
+  played move didn't). Always: the win chance before and after, and the opponent's best
+  answer as a line.
+- **Great:** what the only move does (mate, tactic, recapture, material) and what the next
+  best move would have cost.
+- Computed on request (`GET /games/{id}/moves/{ply}/explanation`, ~9 ms), nothing stored.
+  `motifs` are returned so they can be counted across games later.
+
+### Alternatives
+- **Facts only:** reliable but, in the user's words, very basic.
+- **An LLM:** reads best, but costs per explanation and makes chess mistakes; it could
+  later phrase these checked facts, never replace them.
+- **Storing explanations:** not needed at 9 ms; a "which tactics do I fall for" statistic
+  would store motifs per move then.
+
+### Consequences
+- (+) Checked on 300 of the user's blunders and mistakes: no errors; 61 % get a named
+  reason (hanging piece 21 %, missed win 16 %, material 16 %, fork, mate, pin ...).
+- (−) Pattern checks, not understanding: 39 % (mostly mistakes) are positional or deeper
+  than the line shows, and say so instead of inventing a reason.

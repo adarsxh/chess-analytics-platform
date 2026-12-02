@@ -411,6 +411,18 @@ class MoveList(BaseModel):
     moves: list[ListedMove] = Field(description="Newest first")
 
 
+class MoveExplanation(BaseModel):
+    game_id: int
+    ply: int
+    label: MoveLabel
+    headline: str = Field(description="One sentence: the main reason")
+    details: list[str] = Field(description="Supporting facts: win chance, lines, what to play")
+    motifs: list[str] = Field(
+        description="Tactics found and confirmed by the engine's line, e.g. fork, "
+        "hanging_piece, missed_win, only_move (ADR-036)"
+    )
+
+
 class AccuracyStats(BaseModel):
     coverage: Coverage
     summary: QualitySummary

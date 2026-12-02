@@ -520,6 +520,24 @@ def test_stats_moves_lists_a_segment(client: TestClient, session_factory) -> Non
         assert response.status_code == 422, query
 
 
+def test_move_explanations(client: TestClient, session_factory) -> None:
+    game_id = add_game(session_factory, minutes_ago=1)
+    unanalysed = add_game(session_factory, minutes_ago=2)
+    analyse_game(game_id, engine=FakeEngine(), session_factory=session_factory)
+
+    body = client.get(f"/api/v1/games/{game_id}/moves/1/explanation").json()
+
+    assert (body["game_id"], body["ply"]) == (game_id, 1)
+    assert body["label"] in ("great", "best", "excellent", "good", "inaccuracy", "mistake",
+                             "blunder")  # fmt: skip
+    assert body["headline"] and isinstance(body["details"], list)
+    for url in (f"/api/v1/games/{game_id}/moves/99/explanation",  # no such move
+                f"/api/v1/games/{game_id}/moves/0/explanation",
+                f"/api/v1/games/{unanalysed}/moves/1/explanation",  # not analysed
+                "/api/v1/games/999999/moves/1/explanation"):  # fmt: skip
+        assert client.get(url).status_code == 404, url
+
+
 def test_business_endpoints_are_versioned_health_is_not(client: TestClient) -> None:
     paths = client.get("/openapi.json").json()["paths"]
     assert "/health" in paths
