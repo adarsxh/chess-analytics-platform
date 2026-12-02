@@ -49,7 +49,7 @@ def render() -> None:
     colors = _shown_colors(mine)
     ply = _study_ply(len(game["moves"]))
     if ply is not None:
-        study.render(game, analysis, ply, colors=colors)
+        study.render(game, analysis, ply, colors=colors, mine=mine)
     _accuracy(analysis)
     _evaluation(analysis, game["initial_fen"], colors)
     _moves(analysis, game["initial_fen"], colors)
