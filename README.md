@@ -189,7 +189,9 @@ with their labels (a switch adds your opponent's), and an *Analyse* button for g
 (`?ply=`), it starts with the **study board**: the position before the move from the
 mover's side, the move played as an arrow, the engine's best move and line hidden until
 *Show best move*, which also explains why the move was a blunder, mistake or Great move
-(ADR-036), and back / forward through the game. *Sync from Chess.com* in the sidebar
+(ADR-036). ◀ / ▶ replay the game one move at a time (moves strip and evaluation
+beside it), *Play the best line* / *Play their answer* step through the engine's lines,
+and ⏮ / ⏭ jump to your previous or next move. *Sync from Chess.com* in the sidebar
 queues a sync and follows it until it finishes.
 
 ```bash

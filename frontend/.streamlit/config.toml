@@ -9,5 +9,10 @@ gatherUsageStats = false
 
 # One accent colour for buttons, toggles and links: the blue of the charts and of the
 # "move played" arrow. Streamlit's default red reads as "error" next to the study board.
-[theme]
+# Set per mode, so the dashboard still follows the system's light or dark setting (a
+# plain [theme] colour would switch it to light for everyone).
+[theme.light]
+primaryColor = "#4c8bf5"
+
+[theme.dark]
 primaryColor = "#4c8bf5"

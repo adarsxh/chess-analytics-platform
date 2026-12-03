@@ -21,6 +21,8 @@ WORKDIR /app
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --chown=app:app app.py ./
 COPY --chown=app:app dashboard ./dashboard
+# The theme (accent colour); its local-only server.address is overridden by the ENV below.
+COPY --chown=app:app .streamlit ./.streamlit
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
