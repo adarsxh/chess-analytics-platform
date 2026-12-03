@@ -1,5 +1,6 @@
 """Phase 15: the move list under the charts and the study board on the game page."""
 
+import chess
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
@@ -158,12 +159,12 @@ def test_the_game_page_opens_at_the_move_and_hides_the_answer(api: FakeApi) -> N
     assert "Best: **Nf3** · evaluation +0.25" in text
     assert any("Engine line: 2. Nf3 Nc6 3. Bb5" in c.value for c in app.caption)
 
-    next(b for b in app.button if b.label == "Next ▶").click().run()
+    next(b for b in app.button if b.label == "Next move ⏭").click().run()
     assert app.query_params["ply"] == "4"
     assert app.subheader[0].value == "Study: move 2... · Black to play"
     assert "Best:" not in " ".join(m.value for m in app.markdown)  # hidden again: new move
 
-    next(b for b in app.button if b.label == "Close").click().run()
+    next(b for b in app.button if b.label == "Close the study board").click().run()
     assert "ply" not in app.query_params
     assert not app.subheader[0].value.startswith("Study")
 
@@ -175,10 +176,10 @@ def test_back_and_next_step_through_my_moves_only(api: FakeApi) -> None:
     app.session_state["username"] = "me"  # White
     app.run()
 
-    next(b for b in app.button if b.label == "Next ▶").click().run()
+    next(b for b in app.button if b.label == "My next move ⏭").click().run()
     assert app.query_params["ply"] == "5"  # 3.Bc4: Black's 2...Nc6 skipped
-    assert next(b for b in app.button if b.label == "Next ▶").disabled  # my last move
-    next(b for b in app.button if b.label == "◀ Back").click().run()
+    assert next(b for b in app.button if b.label == "My next move ⏭").disabled  # my last move
+    next(b for b in app.button if b.label == "⏮ My previous move").click().run()
     assert app.query_params["ply"] == "3"
 
 
@@ -197,7 +198,7 @@ def test_the_board_says_which_side_is_mine_and_keeps_it_at_the_bottom(api: FakeA
 
     # With the opponent's moves shown, their move keeps my side at the bottom.
     app.toggle[0].set_value(True).run()
-    next(b for b in app.button if b.label == "Next ▶").click().run()
+    next(b for b in app.button if b.label == "Next move ⏭").click().run()
     assert app.subheader[0].value == "Study: move 2... · opponent's move (Black)"
     shown = [m.value for m in app.markdown]
     assert shown[:2] == ["⚫ Black · **them** (750) · to move", "⚪ White · **me** (750) · you"]
@@ -296,3 +297,87 @@ def test_a_clicked_segment_lists_its_moves(monkeypatch: pytest.MonkeyPatch) -> N
     assert app.dataframe[0].value["move"].tolist() == ["2. Qh5", "5... Bxf7"]
     assert fake.calls == [{"view": "moves", "dimension": "think_time", "bucket": "30s_plus",
                            "label": "blunder", "limit": "50", "time_class": "blitz"}]  # fmt: skip
+
+
+# ------------------------------------------------------------ replay, lines ---
+
+
+def test_views_of_the_game_and_of_the_engine_lines() -> None:
+    board, last = study.view_board(GAME, ANALYSIS, 3, ("game", 4))  # after 2...Nc6
+    assert board.fen().startswith("r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w")
+    assert last.uci() == "b8c6"
+    assert study.view_board(GAME, ANALYSIS, 3, ("game", 0)) == (chess.Board(START), None)
+    # Best line before 2.Qh5: 2.Nf3 Nc6 3.Bb5; two moves in, after 2...Nc6.
+    board, last = study.view_board(GAME, ANALYSIS, 3, ("best", 2))
+    assert last.uci() == "b8c6" and board.piece_at(chess.F3) == chess.Piece.from_symbol("N")
+    # Their answer after 2.Qh5: step 0 is the position right after it.
+    board, last = study.view_board(GAME, ANALYSIS, 3, ("reply", 0))
+    assert last.uci() == "d1h5" and board.turn == chess.BLACK
+    assert [study.view_limit(GAME, ANALYSIS, 3, m) for m in ("game", "best", "reply")] == [5, 3, 1]
+
+
+def test_moves_strip_marks_the_current_and_the_studied_move() -> None:
+    strip = study.moves_strip(GAME, 4, 3)
+    assert strip == "1. e4 e5 2. Qh5 ✱ **Nc6** 3. Bc4"
+    assert study.moves_strip(GAME, 0, 3).startswith("1. e4")  # the start: nothing in bold
+    long_game = {**GAME, "moves": GAME["moves"] * 1}  # 5 plies: no ellipsis needed
+    assert "…" not in study.moves_strip(long_game, 3, 3)
+
+
+def test_evaluation_from_my_side() -> None:
+    assert study.evaluation_at(ANALYSIS, 2, "white") == "+0.25 for you"
+    assert study.evaluation_at(ANALYSIS, 2, "black") == "-0.25 for you"
+    assert study.evaluation_at(ANALYSIS, 2, None) == "+0.25 (White's view)"
+    assert study.evaluation_at(ANALYSIS, 4, "white") == "mate in 2 for you"
+    assert study.evaluation_at(ANALYSIS, 99, "white") is None
+
+
+def study_page(username: str | None = "me") -> AppTest:
+    app = AppTest.from_function(game_script, default_timeout=30)
+    app.session_state["open_game"] = 7
+    app.session_state["study_ply"] = 3
+    if username:
+        app.session_state["username"] = username
+    return app.run()
+
+
+def click(app: AppTest, label: str) -> AppTest:
+    return next(b for b in app.button if b.label == label).click().run()
+
+
+def test_prev_and_next_replay_the_game_one_move_at_a_time(api: FakeApi) -> None:
+    app = study_page()
+    captions = [c.value for c in app.caption]
+    assert "1. e4 **e5** 2. Qh5 ✱ Nc6 3. Bc4" in captions
+    assert not any(c.startswith("Evaluation here") for c in captions)  # hidden: the answer
+
+    click(app, "Next ▶")  # after 2.Qh5: the opponent's turn, both sides stepped
+    captions = [c.value for c in app.caption]
+    assert "1. e4 e5 **2. Qh5 ✱** Nc6 3. Bc4" in captions
+    assert "Evaluation here: -0.10 for you" in captions
+    assert app.query_params["ply"] == "3"  # still studying the same move
+    click(app, "Next ▶")
+    click(app, "◀ Prev")
+    click(app, "◀ Prev")
+    click(app, "◀ Prev")  # one before the studied move's position: after 1.e4
+    assert "**1. e4**" in " ".join(c.value for c in app.caption)
+    click(app, "↩ Back to the move")
+    assert "1. e4 **e5** 2. Qh5 ✱ Nc6 3. Bc4" in [c.value for c in app.caption]
+
+
+def test_the_engine_lines_step_by_step_once_the_answer_is_shown(api: FakeApi) -> None:
+    app = study_page()
+    assert not any(b.label == "▶ Play the best line" for b in app.button)  # answer hidden
+    click(app, "Show best move")
+    click(app, "▶ Play the best line")
+    assert "The engine's best line, move 1 of 3: 2. Nf3" in [c.value for c in app.caption]
+    click(app, "Next ▶")
+    click(app, "Next ▶")
+    assert "The engine's best line, move 3 of 3: 2. Nf3 Nc6 3. Bb5" in [
+        c.value for c in app.caption
+    ]
+    assert next(b for b in app.button if b.label == "Next ▶").disabled  # end of the line
+    click(app, "▶ Play their answer")  # Qh5 was an inaccuracy: what punishes it
+    assert "Their best answer, move 0 of 1: start" in [c.value for c in app.caption]
+    click(app, "Hide best move")  # hiding the answer also leaves the lines
+    assert "1. e4 **e5** 2. Qh5 ✱ Nc6 3. Bc4" in [c.value for c in app.caption]

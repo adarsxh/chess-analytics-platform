@@ -2,7 +2,8 @@
 
 The board shows the position the mover faced, from their side, with the move they played
 as an arrow. The engine's best move, its line and the evaluation stay hidden until
-"Show best move": you think first, then compare. Back / forward step through the game.
+"Show best move": you think first, then compare. ◀ / ▶ replay the game one move at a
+time, or step through the engine's best line and the opponent's answer.
 Drawn as SVG by python-chess; no custom JavaScript.
 """
 
@@ -82,8 +83,8 @@ CHIPS = {"white": "⚪", "black": "⚫"}
 def board_svg(
     position: StudyPosition, *, show_best: bool, size: int = 440, bottom: str | None = None
 ) -> str:
-    """`bottom`: the colour shown at the bottom (yours); by default the side to move."""
-    """The board from the mover's side: the move played, and the best move if shown."""
+    """The position before the move: the move played, and the best move if shown.
+    `bottom`: the colour shown at the bottom (yours); by default the side to move."""
     arrows = [chess.svg.Arrow(position.played.from_square, position.played.to_square,
                               color=PLAYED_COLOR)]  # fmt: skip
     if show_best and position.best is not None and position.best != position.played:
@@ -92,6 +93,97 @@ def board_svg(
     orientation = position.board.turn if bottom is None else bottom == "white"
     return chess.svg.board(position.board, orientation=orientation, arrows=arrows,
                            size=size)  # fmt: skip
+
+
+# ------------------------------------------------------------------ views ---
+# What the board shows: a position of the game ("game", plies played: 0 = start), or a
+# step into an engine line: "best" (the engine's line before the move studied) or "reply"
+# (the opponent's best line after it). The studied move's own view is ("game", ply - 1).
+
+STRIP_PLIES = 8  # moves shown on each side of the current one in the moves strip
+
+
+def game_board(game: dict, plies: int) -> chess.Board:
+    """The game's position after `plies` half-moves."""
+    board = chess.Board(game["initial_fen"])
+    for move in game["moves"][:plies]:
+        board.push_uci(move["uci"])
+    return board
+
+
+def engine_line(analysis: dict, plies: int) -> list[str]:
+    """The engine's best line (UCI) from the position after `plies` half-moves."""
+    position = {p["ply"]: p for p in analysis["positions"]}.get(plies, {})
+    return list(position.get("pv_uci") or [])
+
+
+def line_base(mode: str, ply: int) -> int:
+    """Where a line starts: before the studied move (best) or after it (reply)."""
+    return ply - 1 if mode == "best" else ply
+
+
+def view_board(
+    game: dict, analysis: dict, ply: int, view: tuple[str, int]
+) -> tuple[chess.Board, chess.Move | None]:
+    """The board for a view, and the last move played to reach it (to highlight)."""
+    mode, step = view
+    if mode == "game":
+        board = game_board(game, step)
+        last = chess.Move.from_uci(game["moves"][step - 1]["uci"]) if step else None
+        return board, last
+    base = line_base(mode, ply)
+    board = game_board(game, base)
+    last = chess.Move.from_uci(game["moves"][ply - 1]["uci"]) if mode == "reply" else None
+    for uci in engine_line(analysis, base)[:step]:
+        last = chess.Move.from_uci(uci)
+        board.push(last)
+    return board, last
+
+
+def view_limit(game: dict, analysis: dict, ply: int, mode: str) -> int:
+    """The last step of a view: the game's last move, or the line's length."""
+    if mode == "game":
+        return len(game["moves"])
+    return len(engine_line(analysis, line_base(mode, ply)))
+
+
+def moves_strip(game: dict, current: int, studied: int) -> str:
+    """The game's moves around the current one: '13. Nf3 Bd6 **14. Rc6** Qa5 …': the move
+    that led to the position shown in bold, the studied move marked with ✱."""
+    board = chess.Board(game["initial_fen"])
+    centre = max(current, 1)
+    words = []
+    for ply, move in enumerate(game["moves"], start=1):
+        played = chess.Move.from_uci(move["uci"])
+        number, white = board.fullmove_number, board.turn == chess.WHITE
+        san = board.san(played)
+        board.push(played)
+        if abs(ply - centre) > STRIP_PLIES:
+            continue
+        word = f"{number}. {san}" if white else (san if words else f"{number}... {san}")
+        if ply == studied:
+            word += " ✱"
+        words.append(f"**{word}**" if ply == current else word)
+    first, last = centre - STRIP_PLIES > 1, centre + STRIP_PLIES < len(game["moves"])
+    return ("… " if first else "") + " ".join(words) + (" …" if last else "")
+
+
+def evaluation_at(analysis: dict, plies: int, mine: str | None) -> str | None:
+    """The engine's evaluation of the game's position after `plies` half-moves: from your
+    side if you played the game ("+1.20 for you"), otherwise from White's."""
+    position = {p["ply"]: p for p in analysis["positions"]}.get(plies)
+    if position is None:
+        return None
+    sign = -1 if mine == "black" else 1
+    whose = " for you" if mine else " (White's view)"
+    if position.get("mate_in") is not None:
+        if position["mate_in"] == 0:
+            return "checkmate"
+        mate = position["mate_in"] * sign
+        return (f"mate in {mate}" if mate > 0 else f"mated in {-mate}") + whose
+    if position.get("score_cp") is None:
+        return None
+    return f"{position['score_cp'] * sign / 100:+.2f}{whose}"
 
 
 def evaluation(position: StudyPosition) -> str:
@@ -120,15 +212,25 @@ def render(
     steps = stepped_plies(game, colors)
     key = f"study:show:{game['game_id']}:{ply}"
     show = st.session_state.get(key, False)
+    view_key = f"study:view:{game['game_id']}:{ply}"
+    home = ("game", ply - 1)  # the position before the studied move
+    view = st.session_state.get(view_key, home)
     mover = position.mover.lower()
     st.subheader(f"Study: move {position.move_number} · {_whose_move(mover, mine)}")
     bottom = mine or mover
     top = "black" if bottom == "white" else "white"
+    board, last = view_board(game, analysis, ply, view)
+    turn = "white" if board.turn == chess.WHITE else "black"
     left, right = st.columns([3, 2])
     with left:
-        st.markdown(player_strip(game, top, mine, to_move=mover == top))
-        st.image(board_svg(position, show_best=show, bottom=bottom))
-        st.markdown(player_strip(game, bottom, mine, to_move=mover == bottom))
+        st.markdown(player_strip(game, top, mine, to_move=turn == top))
+        if view == home:
+            st.image(board_svg(position, show_best=show, bottom=bottom))
+        else:
+            st.image(chess.svg.board(board, orientation=bottom == "white", lastmove=last,
+                                     size=440))  # fmt: skip
+        st.markdown(player_strip(game, bottom, mine, to_move=turn == bottom))
+        _view_controls(game, analysis, ply, view, view_key, show=show, mine=mine)
     with right:
         if mine is not None:
             st.markdown(f"You are playing **{mine.title()}** {CHIPS[mine]}")
@@ -150,8 +252,20 @@ def render(
                 st.markdown(f"Best: **{best_san}**{same} · evaluation {evaluation(position)}")
                 if position.best_line_san:
                     st.caption(f"Engine line: {position.best_line_san}")
+            line_buttons = st.columns(2)
+            if line_buttons[0].button("▶ Play the best line", key=f"{key}:best",
+                                      disabled=not engine_line(analysis, ply - 1)):  # fmt: skip
+                st.session_state[view_key] = ("best", 1)
+                st.rerun()
+            if position.label in EXPLAINED[1:] and line_buttons[1].button(
+                "▶ Play their answer", key=f"{key}:reply",
+                disabled=not engine_line(analysis, ply),
+            ):  # fmt: skip
+                st.session_state[view_key] = ("reply", 0)
+                st.rerun()
             if st.button("Hide best move", key=f"{key}:hide"):
                 st.session_state[key] = False
+                st.session_state[view_key] = home  # the lines give the answer away too
                 st.rerun()
         else:
             st.caption("What would you play here? Think first, then compare.")
@@ -160,17 +274,55 @@ def render(
                 st.rerun()
         before = [p for p in steps if p < ply]
         after = [p for p in steps if p > ply]
-        back, forward, close = st.columns(3)
-        if back.button("◀ Back", disabled=not before, key=f"{key}:back"):
+        # Jump to another move to study (yours only, by default): the studied move changes.
+        mine_only = mine is not None and colors == (mine,)
+        back, forward = st.columns(2)
+        if back.button("⏮ My previous move" if mine_only else "⏮ Previous move",
+                       disabled=not before, key=f"{key}:back", width="stretch"):  # fmt: skip
             _go_to(before[-1])
-        if forward.button("Next ▶", disabled=not after, key=f"{key}:next"):
+        if forward.button("My next move ⏭" if mine_only else "Next move ⏭",
+                          disabled=not after, key=f"{key}:next", width="stretch"):  # fmt: skip
             _go_to(after[0])
-        if close.button("Close", key=f"{key}:close"):
+        if st.button("Close the study board", key=f"{key}:close"):
             _go_to(None)
-    st.caption("Blue arrow: the move played. Green: the engine's best move, once shown.")
+    st.caption(
+        "Blue arrow: the move played. Green: the engine's best move, once shown. "
+        "◀ / ▶ replay the game one move at a time; ✱ marks the move studied."
+    )
 
 
 EXPLAINED = ("great", "inaccuracy", "mistake", "blunder")
+
+
+def _view_controls(game: dict, analysis: dict, ply: int, view: tuple[str, int],
+                   view_key: str, *, show: bool, mine: str | None) -> None:  # fmt: skip
+    """Under the board: one move back or forward (in the game, or in an engine line),
+    back to the studied move, and where the board is now."""
+    mode, step = view
+    home = ("game", ply - 1)
+    limit = view_limit(game, analysis, ply, mode)
+    prev, nxt, back_home = st.columns(3)
+    if prev.button("◀ Prev", disabled=step <= 0, key=f"{view_key}:prev"):
+        st.session_state[view_key] = (mode, step - 1)
+        st.rerun()
+    if nxt.button("Next ▶", disabled=step >= limit, key=f"{view_key}:next"):
+        st.session_state[view_key] = (mode, step + 1)
+        st.rerun()
+    if back_home.button("↩ Back to the move", disabled=view == home, key=f"{view_key}:home"):
+        st.session_state[view_key] = home
+        st.rerun()
+    if mode == "game":
+        st.caption(moves_strip(game, step, ply))
+        hidden = step == ply - 1 and not show  # there, the evaluation gives the answer away
+        value = None if hidden else evaluation_at(analysis, step, mine)
+        if value is not None:
+            st.caption(f"Evaluation here: {value}")
+        return
+    base = line_base(mode, ply)
+    line = engine_line(analysis, base)
+    name = "The engine's best line" if mode == "best" else "Their best answer"
+    played = game_board(game, base).variation_san([chess.Move.from_uci(u) for u in line[:step]])
+    st.caption(f"{name}, move {step} of {len(line)}: {played or 'start'}")
 
 
 def _whose_move(mover: str, mine: str | None) -> str:
