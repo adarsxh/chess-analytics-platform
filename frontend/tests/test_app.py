@@ -71,6 +71,14 @@ STATS = {
             for b in ("much_lower", "lower", "similar", "higher", "much_higher")
         ],
     },
+    "explorer": {
+        "color": "white", "moves": [],
+        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "your_turn": True, "depth_limit": 30, "games": 2, "wins": 1, "draws": 0, "losses": 1,
+        "score_percent": "50.0",
+        "next": [{"uci": "e2e4", "san": "e4", "games": 2, "wins": 1, "draws": 0, "losses": 1,
+                  "score_percent": "50.0", "share_percent": "100.0"}],
+    },
     "countries": {
         "coverage": {"games": 40, "with_country": 30, "not_checked_yet": 6},
         "countries": [
@@ -248,9 +256,9 @@ def test_openings_page_shows_only_openings(fake_api: FakeApi) -> None:
     assert not app.exception
     assert app.header[0].value == "Openings · me"
     assert [t.label for t in app.tabs] == ["As White", "As Black"]
-    (table,) = app.dataframe  # the fake has openings as White only
+    table, _explorer = app.dataframe  # the fake has openings as White only
     assert table.value["opening"].tolist() == ["Scotch Game"]
-    assert views(fake_api) == {"overview", "openings"}
+    assert views(fake_api) == {"overview", "openings", "explorer"}
 
 
 def test_accuracy_page_shows_error_rates_and_games(fake_api: FakeApi) -> None:
