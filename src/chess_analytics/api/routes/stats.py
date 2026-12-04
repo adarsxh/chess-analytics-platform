@@ -1,6 +1,6 @@
 """Player statistics (ADR-026): results, rating history, openings, accuracy (per game and
 per month), weaknesses (ADR-030), time management (ADR-031), opponent
-countries (ADR-033).
+countries (ADR-033), opening explorer (ADR-037).
 
 Every endpoint takes the same filters, so a dashboard showing several of them describes
 one consistent set of games. Accuracy and error statistics include their coverage: how
@@ -18,6 +18,7 @@ from chess_analytics.api.routes.players import PlatformParam, Username, player_o
 from chess_analytics.api.schemas import (
     AccuracyStats,
     Countries,
+    Explorer,
     MonthlyQuality,
     MoveLabel,
     MoveList,
@@ -193,3 +194,26 @@ def moves(
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return MoveList(**result)
+
+
+@router.get(
+    "/explorer",
+    response_model=Explorer,
+    summary="Opening explorer: the moves played after a line in the player's games",
+)
+def explorer(
+    username: Username,
+    session: SessionDep,
+    filters: FiltersDep,
+    color: Annotated[Literal["white", "black"], Query(description="The player's colour")],
+    moves: Annotated[str, Query(description="The line so far, UCI, comma-separated")] = "",
+    platform: PlatformParam = "chesscom",
+) -> Explorer:
+    """By move order from the standard start (ADR-037); 422 for an illegal or too deep line."""
+    player_id = _player_id(session, username, platform)
+    line = [m for m in moves.split(",") if m]
+    try:
+        result = PlayerAnalytics(session).explorer(player_id, filters, color=color, moves=line)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    return Explorer(**result)

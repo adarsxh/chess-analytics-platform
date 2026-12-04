@@ -423,6 +423,34 @@ class MoveExplanation(BaseModel):
     )
 
 
+class ExplorerMove(BaseModel):
+    uci: str
+    san: str
+
+
+class ExplorerNext(ExplorerMove):
+    games: int
+    wins: int
+    draws: int
+    losses: int
+    score_percent: Decimal | None = Field(description="The player's score after this move")
+    share_percent: Decimal = Field(description="Of the games reaching this position")
+
+
+class Explorer(BaseModel):
+    color: Literal["white", "black"]
+    moves: list[ExplorerMove] = Field(description="The line so far, from the standard start")
+    fen: str = Field(description="The position after it")
+    your_turn: bool = Field(description="Whether the player is to move here")
+    depth_limit: int = Field(description="How many half-moves deep the explorer goes")
+    games: int = Field(description="The player's games (as `color`) reaching this position")
+    wins: int
+    draws: int
+    losses: int
+    score_percent: Decimal | None
+    next: list[ExplorerNext] = Field(description="Moves played next, most played first")
+
+
 class AccuracyStats(BaseModel):
     coverage: Coverage
     summary: QualitySummary

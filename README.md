@@ -37,7 +37,6 @@ talks to the backend only over HTTP.
 
 **V2, still to come:**
 
-- **Phase 17 – Deeper openings:** opening statistics beyond Chess.com's names.
 
 ## Development setup
 
@@ -155,6 +154,7 @@ versioned under `/api/v1`; `/health` and `/health/ready` are not.
 | GET | `/api/v1/players/{username}/stats/accuracy-by-month` | Accuracy and errors per calendar month (UTC), with each month's coverage |
 | GET | `/api/v1/players/{username}/stats/weaknesses` | Share of each move label (best … blunder) by game phase and by position, results and accuracy by opponent strength |
 | GET | `/api/v1/players/{username}/stats/countries` | Results and accuracy by the opponent's country, with how many games have one yet |
+| GET | `/api/v1/players/{username}/stats/explorer` | Opening explorer: the moves played after a line (`color=white&moves=e2e4,e7e5`), how often and your score after each |
 | GET | `/api/v1/players/{username}/stats/moves` | The moves behind one chart segment (e.g. `dimension=think_time&bucket=30s_plus&label=blunder`), newest first, with the engine's best move |
 | GET | `/api/v1/players/{username}/stats/time` | Share of each move label by clock left and by think time, results of games that reached time trouble |
 | POST | `/api/v1/games/{game_id}/analysis` | Queue a Stockfish analysis → `202` + job (duplicates return the same job) |
@@ -174,7 +174,8 @@ through the API, ADR-005 / ADR-027). Pick a player and optional time class / dat
 sidebar; they apply to every page. **Statistics** pages: *Overview* (headline numbers,
 *What stands out*: up to four findings in plain words, each opening the moves behind it;
 results by time class and colour, rating history), *Openings* (results per opening, as White
-and as Black) and *Accuracy* (accuracy, error rates by month, good moves and errors by game phase, winning
+and as Black, and an opening explorer: walk through your own games move by move, with your
+score after each move) and *Accuracy* (accuracy, error rates by month, good moves and errors by game phase, winning
 or losing, opponent strength) and per analysed game, with how many
 games are analysed, and *Analyse all* / *Stop* for the older games, with live progress)
 *Time* (games that reached time trouble and the score in them; every move label by clock

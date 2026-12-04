@@ -1250,3 +1250,33 @@ coach-style text. The user found facts alone too basic and chose named tactics.
   reason (hanging piece 21 %, missed win 16 %, material 16 %, fork, mate, pin ...).
 - (−) Pattern checks, not understanding: 39 % (mostly mistakes) are positional or deeper
   than the line shows, and say so instead of inventing a reason.
+
+## ADR-037: An opening explorer over the player's own games
+
+- **Status:** Accepted · **Date:** 2026-12-04
+
+### Context
+"Deeper openings" (Phase 17) could mean an explorer of the player's own games, errors per
+opening, or proper opening names from Lichess's dataset. The user chose the explorer:
+which moves, in their own games, lead to good and bad results.
+
+### Decision
+- `GET .../stats/explorer?color=&moves=` (UCI, comma-separated): the player's games as
+  that colour that began with the line, and every move played next, with games, share
+  and the player's W/D/L and score after it. The usual filters apply.
+- **By move order**, not position: each game's first moves as one string, matched by
+  prefix in SQL (8–140 ms on 2,475 games). Transpositions are separate lines, which is how
+  players remember their openings.
+- **30 half-moves deep**: the opening and a little more.
+- Dashboard: on the Openings page, a board (from the player's side), the line so far and a
+  table of next moves; selecting a row goes deeper, ◀ goes back. Moves with fewer than 5
+  games are marked: their score says little.
+
+### Alternatives
+- **By position (FEN):** merges transpositions, but needs a position per ply and per game.
+- **Errors per opening, Lichess names:** offered, not chosen for now.
+
+### Consequences
+- (+) Shows, from the user's own games, where a line goes right or wrong (e.g. as Black
+  against 1.e4: 58.8 % with 1...d5, 47.2 % with 1...e5).
+- (−) Small samples deep in the tree; the table marks them.

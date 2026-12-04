@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
+import chess
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -614,6 +615,87 @@ FROM per_game GROUP BY reached
             for bucket in tm.CLOCK_BUCKETS
         ]
 
+    # -------------------------------------------------------- opening explorer ---
+
+    def explorer(
+        self,
+        player_id: int,
+        filters: Filters = ALL_GAMES,
+        *,
+        color: str,
+        moves: list[str],
+    ) -> dict[str, Any]:
+        """The player's games as `color` that began with `moves` (UCI, from the standard
+        start), and for each move played next: how often and the player's results (ADR-037).
+        By move order, not position: transpositions are separate lines. At most
+        EXPLORER_DEPTH half-moves deep."""
+        if color not in ("white", "black"):
+            raise ValueError(f"unknown colour: {color!r}")
+        if len(moves) >= EXPLORER_DEPTH:
+            raise ValueError(f"the explorer goes {EXPLORER_DEPTH} half-moves deep at most")
+        board = chess.Board()
+        line_san = []
+        for uci in moves:
+            try:
+                move = chess.Move.from_uci(uci)
+            except ValueError as exc:
+                raise ValueError(f"not a move: {uci!r}") from exc
+            if move not in board.legal_moves:
+                raise ValueError(
+                    f"illegal move after {' '.join(moves[: len(line_san)]) or 'the start'}: {uci}"
+                )
+            line_san.append(board.san(move))
+            board.push(move)
+        cte, params = self._player_games(player_id, filters)
+        prefix = " ".join(moves)
+        rows = self._session.execute(
+            text(f"""
+WITH {cte},
+lines AS (
+    SELECT m.game_id, m.outcome, string_agg(gm.uci, ' ' ORDER BY gm.ply) AS line
+    FROM player_games AS m
+    JOIN core.game_moves AS gm ON gm.game_id = m.game_id AND gm.ply <= :depth
+    WHERE m.color = :color AND m.initial_fen = :start
+    GROUP BY m.game_id, m.outcome
+)
+SELECT outcome, split_part(line, ' ', :next) AS next_move
+FROM lines
+WHERE :prefix = '' OR line = :prefix OR line LIKE :prefix || ' %'
+"""),
+            params
+            | {
+                "depth": len(moves) + 1,
+                "next": len(moves) + 1,
+                "color": color,
+                "start": chess.STARTING_FEN,
+                "prefix": prefix,
+            },  # fmt: skip
+        ).all()
+        by_move: dict[str, list[str]] = {}
+        for row in rows:
+            if row.next_move:  # empty: the game ended right here
+                by_move.setdefault(row.next_move, []).append(row.outcome)
+        total = [row.outcome for row in rows]
+        next_moves = []
+        for uci, outcomes in by_move.items():
+            move = chess.Move.from_uci(uci)
+            next_moves.append({
+                "uci": uci,
+                "san": board.san(move) if move in board.legal_moves else uci,
+                **_record(_outcomes(outcomes)),
+                "share_percent": round(Decimal(len(outcomes)) * 100 / len(rows), 1),
+            })  # fmt: skip
+        next_moves.sort(key=lambda m: (-m["games"], m["san"]))
+        return {
+            "color": color,
+            "moves": [{"uci": u, "san": s} for u, s in zip(moves, line_san, strict=True)],
+            "fen": board.fen(),
+            "your_turn": (board.turn == chess.WHITE) == (color == "white"),
+            "depth_limit": EXPLORER_DEPTH,
+            **_record(_outcomes(total)),
+            "next": next_moves,
+        }
+
     # -------------------------------------------------------- opponent countries ---
 
     def countries(self, player_id: int, filters: Filters = ALL_GAMES) -> dict[str, Any]:
@@ -662,6 +744,14 @@ JOIN core.players AS p ON p.id = opp.player_id
             },
             "countries": result,
         }
+
+
+EXPLORER_DEPTH = 30  # half-moves: the opening, and a little more
+
+
+def _outcomes(outcomes: list[str]) -> "_Record":
+    return _Record(games=len(outcomes), wins=outcomes.count("win"),
+                   draws=outcomes.count("draw"), losses=outcomes.count("loss"))  # fmt: skip
 
 
 @dataclass(frozen=True, slots=True)

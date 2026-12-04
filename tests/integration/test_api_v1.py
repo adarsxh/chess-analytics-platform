@@ -538,6 +538,17 @@ def test_move_explanations(client: TestClient, session_factory) -> None:
         assert client.get(url).status_code == 404, url
 
 
+def test_stats_explorer(client: TestClient, session_factory) -> None:
+    add_game(session_factory, minutes_ago=1)  # 1.e4 e5 as White
+    base = "/api/v1/players/adarsxh1/stats/explorer?color=white"
+    start = client.get(base).json()
+    assert [(m["san"], m["games"]) for m in start["next"]] == [("e4", 1)]
+    after = client.get(f"{base}&moves=e2e4").json()
+    assert (after["your_turn"], after["next"][0]["san"]) == (False, "e5")
+    assert client.get(f"{base}&moves=e2e5").status_code == 422
+    assert client.get("/api/v1/players/adarsxh1/stats/explorer?color=red").status_code == 422
+
+
 def test_business_endpoints_are_versioned_health_is_not(client: TestClient) -> None:
     paths = client.get("/openapi.json").json()["paths"]
     assert "/health" in paths

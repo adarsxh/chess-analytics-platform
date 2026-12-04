@@ -1,7 +1,9 @@
-"""Openings page: results per opening family, as White and as Black."""
+"""Openings page: results per opening family, as White and as Black, and the opening
+explorer (ADR-037)."""
 
 import streamlit as st
 
+from dashboard import explorer
 from dashboard.stats import load
 from dashboard.tables import COLORS, openings_frame
 
@@ -33,3 +35,4 @@ def render() -> None:
             },
         )
     st.caption("Grouped by opening family from Chess.com's names (e.g. all Scotch Game lines).")
+    explorer.render()
