@@ -138,8 +138,20 @@ def test_rating_history_keeps_the_last_rated_game_of_each_day(session_factory, s
     history = stats.rating_history(me_id(session_factory))
 
     assert history == [
-        {"time_class": "blitz", "day": date(2026, 10, 2), "rating": 1100, "games": 1},
-        {"time_class": "rapid", "day": date(2026, 10, 1), "rating": 1512, "games": 2},
+        {
+            "platform": "chesscom",
+            "time_class": "blitz",
+            "day": date(2026, 10, 2),
+            "rating": 1100,
+            "games": 1,
+        },
+        {
+            "platform": "chesscom",
+            "time_class": "rapid",
+            "day": date(2026, 10, 1),
+            "rating": 1512,
+            "games": 2,
+        },
     ]
 
 

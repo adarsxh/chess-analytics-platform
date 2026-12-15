@@ -60,7 +60,7 @@ def my_color(game: dict, selected: session.Selection | None) -> str | None:
     if selected is None:
         return None
     for color in ("white", "black"):
-        if game[color]["username"].lower() == selected.username.lower():
+        if selected.is_me(game.get("platform", "chesscom"), game[color]["username"]):
             return color
     return None
 

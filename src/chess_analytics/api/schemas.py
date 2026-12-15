@@ -245,6 +245,7 @@ class OverviewStats(BaseModel):
 
 
 class RatingPoint(BaseModel):
+    platform: Platform  # ratings are per platform: never mixed (ADR-040)
     time_class: TimeClass
     day: date
     rating: int = Field(description="After the last rated game of the day")

@@ -47,6 +47,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(accounts.auth_router, prefix=API_V1)  # open: how you get a token
     app.include_router(accounts.me_router, prefix=API_V1)  # signed in (per route)
     signed_in = [Depends(get_current_user)]  # ADR-039: everything else needs a session
-    for router in (players.router, stats.router, jobs.router, games.router):
+    for router in (players.router, stats.router, stats.me_router, jobs.router, games.router):
         app.include_router(router, prefix=API_V1, dependencies=signed_in)  # decision Q1-a
     return app

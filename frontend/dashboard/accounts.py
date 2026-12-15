@@ -65,6 +65,7 @@ def render() -> None:
         st.error(f"The API returned an error: {exc}")
         return
 
+    session.remember_linked(players)
     for player in players:
         name, platform = player["username"], player["platform"]
         left, right = st.columns([4, 1], vertical_alignment="center")

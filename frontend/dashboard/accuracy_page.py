@@ -28,7 +28,8 @@ def render() -> None:
     accuracy = loaded["accuracy"]
     _summary(accuracy)
     analyse_all.show_stopped()
-    analyse_all.render(loaded.username)
+    if session.platform() != session.ALL:  # analysing is per account
+        analyse_all.render(loaded.username)
     _by_month(loaded["accuracy-by-month"])
     _weaknesses(loaded["weaknesses"])
     _per_game(accuracy)

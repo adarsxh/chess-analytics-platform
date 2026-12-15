@@ -8,6 +8,7 @@ Every query takes the same `Filters` (time class, date range), so all views of t
 dashboard describe the same set of games.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -131,27 +132,36 @@ _MOVES_ACCURACY = """round(((avg(accuracy)
            AS accuracy"""
 
 
+# One player's id, or several (a user's linked accounts, ADR-040): their games together.
+Players = int | Sequence[int]
+
+
+def _ids(players: Players) -> list[int]:
+    return [players] if isinstance(players, int) else list(players)
+
+
 class PlayerAnalytics:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def _player_games(self, player_id: int, filters: Filters) -> tuple[str, dict[str, Any]]:
+    def _player_games(self, player_id: Players, filters: Filters) -> tuple[str, dict[str, Any]]:
         """CTE `player_games`: the player's games matching the filters, one row each."""
         where, params = filters.where()
         cte = f"""
 player_games AS (
-    SELECT g.id AS game_id, g.end_time, g.time_class, g.rated, g.ply_count, g.initial_fen,
+    SELECT g.id AS game_id, g.platform, g.end_time, g.time_class, g.rated, g.ply_count,
+           g.initial_fen,
            g.moves_hash, g.base_seconds, g.increment_seconds, gp.color, gp.outcome,
            gp.result_code, gp.rating_after, gp.source_accuracy
     FROM core.game_players AS gp
     JOIN core.games AS g ON g.id = gp.game_id
-    WHERE gp.player_id = :player_id{where}
+    WHERE gp.player_id = ANY(:player_ids){where}
 )"""
-        return cte, {"player_id": player_id, **params}
+        return cte, {"player_ids": _ids(player_id), **params}
 
     # --------------------------------------------------------------- overview ---
 
-    def overview(self, player_id: int, filters: Filters = ALL_GAMES) -> dict[str, Any]:
+    def overview(self, player_id: Players, filters: Filters = ALL_GAMES) -> dict[str, Any]:
         """Win / draw / loss: overall, by time class and by colour, in one pass."""
         where, params = filters.where()
         rows = self._session.execute(
@@ -161,10 +171,10 @@ SELECT g.time_class, gp.color,
        {_RECORD_COLUMNS}
 FROM core.game_players AS gp
 JOIN core.games AS g ON g.id = gp.game_id
-WHERE gp.player_id = :player_id{where}
+WHERE gp.player_id = ANY(:player_ids){where}
 GROUP BY GROUPING SETS ((), (g.time_class), (gp.color))
 """),
-            {"player_id": player_id, **params},
+            {"player_ids": _ids(player_id), **params},
         ).all()
         result: dict[str, Any] = {"by_time_class": {}, "by_color": {}}
         for row in rows:
@@ -178,21 +188,26 @@ GROUP BY GROUPING SETS ((), (g.time_class), (gp.color))
 
     # --------------------------------------------------------- rating history ---
 
-    def rating_history(self, player_id: int, filters: Filters = ALL_GAMES) -> list[dict[str, Any]]:
-        """The rating after the player's last rated game of each day, per time class."""
+    def rating_history(
+        self, player_id: Players, filters: Filters = ALL_GAMES
+    ) -> list[dict[str, Any]]:
+        """The rating after the player's last rated game of each day, per platform and time
+        class (ratings of different platforms are different scales: never mixed)."""
         cte, params = self._player_games(player_id, filters)
         rows = self._session.execute(
             text(f"""
 WITH {cte},
 daily AS (
-    SELECT DISTINCT ON (time_class, (end_time AT TIME ZONE 'UTC')::date)
-           time_class, (end_time AT TIME ZONE 'UTC')::date AS day, rating_after,
-           count(*) OVER (PARTITION BY time_class, (end_time AT TIME ZONE 'UTC')::date) AS games
+    SELECT DISTINCT ON (platform, time_class, (end_time AT TIME ZONE 'UTC')::date)
+           platform, time_class, (end_time AT TIME ZONE 'UTC')::date AS day, rating_after,
+           count(*) OVER (PARTITION BY platform, time_class,
+                          (end_time AT TIME ZONE 'UTC')::date) AS games
     FROM player_games
     WHERE rated AND rating_after IS NOT NULL
-    ORDER BY time_class, (end_time AT TIME ZONE 'UTC')::date, end_time DESC
+    ORDER BY platform, time_class, (end_time AT TIME ZONE 'UTC')::date, end_time DESC
 )
-SELECT time_class, day, rating_after AS rating, games FROM daily ORDER BY time_class, day
+SELECT platform, time_class, day, rating_after AS rating, games
+FROM daily ORDER BY platform, time_class, day
 """),
             params,
         ).mappings()
@@ -202,7 +217,7 @@ SELECT time_class, day, rating_after AS rating, games FROM daily ORDER BY time_c
 
     def openings(
         self,
-        player_id: int,
+        player_id: Players,
         filters: Filters = ALL_GAMES,
         *,
         group_by: OpeningGrouping = "family",
@@ -223,13 +238,13 @@ SELECT {opening} AS opening, gp.color, {_RECORD_COLUMNS},
        mode() WITHIN GROUP (ORDER BY g.source_eco) AS eco
 FROM core.game_players AS gp
 JOIN core.games AS g ON g.id = gp.game_id
-WHERE gp.player_id = :player_id{where}
+WHERE gp.player_id = ANY(:player_ids){where}
 GROUP BY 1, gp.color
 ORDER BY games DESC, opening, gp.color
 LIMIT :limit
 """),
             {
-                "player_id": player_id,
+                "player_ids": _ids(player_id),
                 "family_pattern": OPENING_FAMILY_PATTERN,
                 "named_family_pattern": NAMED_FAMILY_PATTERN,
                 "limit": limit,
@@ -243,7 +258,7 @@ LIMIT :limit
 
     # ------------------------------------------------------- accuracy, errors ---
 
-    def game_quality(self, player_id: int, filters: Filters = ALL_GAMES) -> dict[str, Any]:
+    def game_quality(self, player_id: Players, filters: Filters = ALL_GAMES) -> dict[str, Any]:
         """Per analysed game: the player's accuracy and error counts. Plus coverage: how
         many of the filtered games have an analysis (ADR-004: stats must state it)."""
         cte, params = self._player_games(player_id, filters)
@@ -303,7 +318,7 @@ ORDER BY m.end_time DESC, m.game_id DESC
                 "games": games}  # fmt: skip
 
     def accuracy_by_month(
-        self, player_id: int, filters: Filters = ALL_GAMES
+        self, player_id: Players, filters: Filters = ALL_GAMES
     ) -> list[dict[str, Any]]:
         """One row per calendar month (UTC) with games: its accuracy and error rates over
         the analysed games, with the same definitions as the summary, and its coverage.
@@ -331,7 +346,7 @@ FROM player_games GROUP BY 1 ORDER BY 1
 
     # ------------------------------------------------------------- move facts ---
 
-    def _move_facts(self, player_id: int, filters: Filters) -> tuple[str, dict[str, Any]]:
+    def _move_facts(self, player_id: Players, filters: Filters) -> tuple[str, dict[str, Any]]:
         """`WITH ... move_facts`: one row per analysed, non-forced move of the player with
         every per-move dimension: phase and position (ADR-030), clock and think_time
         (ADR-031; NULL in untimed games). The one definition behind the move statistics
@@ -430,7 +445,7 @@ move_facts AS (
 
     def moves(
         self,
-        player_id: int,
+        player_id: Players,
         filters: Filters = ALL_GAMES,
         *,
         dimension: str,
@@ -474,7 +489,7 @@ LIMIT :limit
 
     # ------------------------------------------------------------- weaknesses ---
 
-    def weaknesses(self, player_id: int, filters: Filters = ALL_GAMES) -> dict[str, Any]:
+    def weaknesses(self, player_id: Players, filters: Filters = ALL_GAMES) -> dict[str, Any]:
         """Where errors happen (ADR-030, definitions in analytics/weaknesses.py): the
         player's analysed moves by game phase and by position, and games by opponent
         strength. Moves exclude forced ones, as for accuracy."""
@@ -499,7 +514,7 @@ GROUP BY GROUPING SETS ((phase), (position))
             "by_opponent": self._by_opponent(player_id, filters),
         }
 
-    def _by_opponent(self, player_id: int, filters: Filters) -> list[dict[str, Any]]:
+    def _by_opponent(self, player_id: Players, filters: Filters) -> list[dict[str, Any]]:
         """Results (all games) and accuracy (analysed games) per opponent-strength band,
         on estimated pre-game ratings (analytics/weaknesses.py)."""
         cte, params = self._player_games(player_id, filters)
@@ -509,11 +524,12 @@ WITH previous AS (
     -- Over ALL the player's games, before any filter: the game before a filtered-in
     -- game may itself be filtered out (e.g. by date), and still gives the rating before.
     SELECT gp.game_id,
-           lag(gp.rating_after) OVER (PARTITION BY g.time_class ORDER BY g.end_time, g.id)
+           lag(gp.rating_after) OVER (PARTITION BY g.platform, g.time_class
+                                     ORDER BY g.end_time, g.id)
                AS rating_before
     FROM core.game_players AS gp
     JOIN core.games AS g ON g.id = gp.game_id
-    WHERE gp.player_id = :player_id
+    WHERE gp.player_id = ANY(:player_ids)
 ),
 {cte}
 SELECT m.game_id, m.outcome,
@@ -548,7 +564,7 @@ WHERE p.rating_before IS NOT NULL AND m.rating_after IS NOT NULL
 
     # -------------------------------------------------------- time management ---
 
-    def time_management(self, player_id: int, filters: Filters = ALL_GAMES) -> dict[str, Any]:
+    def time_management(self, player_id: Players, filters: Filters = ALL_GAMES) -> dict[str, Any]:
         """How the clock relates to errors (ADR-031, definitions in
         analytics/time_management.py): the player's analysed moves by clock left and by
         think time, and timed games by whether they reached time trouble. Daily games are
@@ -582,7 +598,7 @@ GROUP BY GROUPING SETS ((clock), (think_time), ())
             "games": games,
         }
 
-    def _time_trouble_games(self, player_id: int, filters: Filters) -> list[dict[str, Any]]:
+    def _time_trouble_games(self, player_id: Players, filters: Filters) -> list[dict[str, Any]]:
         """Results of the timed games that reached time trouble, and of the others."""
         cte, params = self._player_games(player_id, filters)
         rows = self._session.execute(
@@ -624,7 +640,7 @@ FROM per_game GROUP BY reached
 
     def explorer(
         self,
-        player_id: int,
+        player_id: Players,
         filters: Filters = ALL_GAMES,
         *,
         color: str,
@@ -703,7 +719,7 @@ WHERE :prefix = '' OR line = :prefix OR line LIKE :prefix || ' %'
 
     # -------------------------------------------------------- opponent countries ---
 
-    def countries(self, player_id: int, filters: Filters = ALL_GAMES) -> dict[str, Any]:
+    def countries(self, player_id: Players, filters: Filters = ALL_GAMES) -> dict[str, Any]:
         """Results (all games) and accuracy (analysed games) by the opponent's country
         (ADR-033), most played first. Countries come from opponents' profiles, fetched in
         the background, so `coverage` says how many games have one yet."""

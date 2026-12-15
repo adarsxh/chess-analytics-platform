@@ -133,6 +133,10 @@ class ApiClient:
         """One stats view: overview, rating-history, openings or accuracy."""
         return self._get(f"/api/v1/players/{username}/stats/{view}", params)
 
+    def my_stats(self, view: str, params: dict[str, Any]) -> Any:
+        """One stats view over every account the signed-in user linked (ADR-040)."""
+        return self._get(f"/api/v1/me/stats/{view}", params)
+
     # ------------------------------------------------------------------ games ---
 
     def game(self, game_id: int) -> dict[str, Any]:

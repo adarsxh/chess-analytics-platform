@@ -1363,3 +1363,35 @@ linked accounts and a daily automatic sync (Phases 22–23).
   to revisit with deployment (V5).
 - (−) No password reset or email verification until email sending exists (V5); no
   sign-in rate limiting yet (V5, behind a public URL).
+
+## ADR-040: Combined statistics over a user's linked accounts
+
+- **Status:** Accepted · **Date:** 2026-12-16
+
+### Context
+With accounts (ADR-039) a user links a Chess.com and a Lichess account. The user chose
+to see them together in V4, not only one platform at a time.
+
+### Decision
+- **`/api/v1/me/stats/{view}`**: every stats view over all the signed-in user's linked
+  players, with the same filters and responses as `/players/{username}/stats/{view}`.
+  Both are built by one router factory; only how the players are chosen differs.
+  404 "link a chess account first" without linked accounts.
+- **The analytics queries take one player id or several** (`gp.player_id = ANY(...)`).
+  Measured on 2,518 real games: as fast as before or faster for every view.
+- **Ratings are never mixed:** rating points carry their `platform`; the rating history
+  and the opponent-strength bands (rating before the game) are computed per platform and
+  time class. The dashboard names the platform when several are shown.
+- **Dashboard:** "All" next to Chess.com and Lichess in the sidebar. Games are listed,
+  synced and "Analyse all"-ed per account, so those ask for a platform. On a game page,
+  "you" is any linked account. Combined stats are cached per user.
+
+### Alternatives
+- **Merging players into one identity:** a deeper model change for no gain while every
+  statistic is a sum over games.
+- **A combined games list:** needs paging across players; per-account lists suffice now.
+
+### Consequences
+- (+) One view of all your chess, every chart included, with no new SQL.
+- (−) Accuracy from the sites (Chess.com's or Lichess's own) is two different formulas;
+  the combined accuracy chart shows them under one "site" legend entry.
