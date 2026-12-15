@@ -99,12 +99,18 @@ def _rating_history(points: list[dict]) -> None:
         st.caption("No rated games in this range.")
         return
     frame = rating_frame(points)
-    # One time class at a time: each has its own rating, and lines of rarely played classes
-    # would otherwise cut straight across years without games. Default: the most played.
-    played = frame.groupby("time_class")["games"].sum().sort_values(ascending=False)
-    choice = st.radio("Time class", list(played.index), horizontal=True,
+    # One rating at a time: each platform and time class has its own (different scales),
+    # and lines of rarely played classes would otherwise cut straight across years without
+    # games. Default: the most played. The platform is named only when there are several.
+    several = frame["platform"].nunique() > 1
+    frame["rating_of"] = [
+        f"{session.PLATFORMS.get(p, p)} {tc}" if several else tc
+        for p, tc in zip(frame["platform"], frame["time_class"], strict=True)
+    ]
+    played = frame.groupby("rating_of")["games"].sum().sort_values(ascending=False)
+    choice = st.radio("Rating", list(played.index), horizontal=True,
                       label_visibility="collapsed", key="rating_time_class")  # fmt: skip
-    st.altair_chart(rating_chart(frame[frame["time_class"] == choice]), width="stretch")
+    st.altair_chart(rating_chart(frame[frame["rating_of"] == choice]), width="stretch")
     st.caption("One point per day played: the rating after that day's last rated game. "
                "Drag to pan, scroll to zoom, double-click to reset.")  # fmt: skip
 

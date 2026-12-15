@@ -252,3 +252,17 @@ def test_someone_elses_game_shows_both_sides(api: FakeApi) -> None:
     app = page(game_script, game_id=5, username="a_spectator")
     assert len(app.toggle) == 0
     assert app.dataframe[0].value["san"].tolist() == ["e4!!", "f6??"]
+
+
+def test_combined_game_page_recognises_any_linked_account(api: FakeApi) -> None:
+    app = page(game_script, game_id=5, platform="all", linked=[("chesscom", "ME")])
+    assert not app.exception
+    assert app.dataframe[0].value["san"].tolist() == ["e4!!"]  # my side only
+
+    other = page(game_script, game_id=5, platform="all", linked=[("lichess", "me")])
+    assert other.dataframe[0].value["san"].tolist() == ["e4!!", "f6??"]  # wrong platform
+
+
+def test_combined_games_page_asks_for_a_platform(api: FakeApi) -> None:
+    app = page(games_script, platform="all")
+    assert "pick Chess.com or Lichess" in app.info[0].value

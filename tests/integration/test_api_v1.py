@@ -419,7 +419,10 @@ def test_stats_rating_history_and_openings(client: TestClient, session_factory) 
     families = client.get("/api/v1/players/adarsxh1/stats/openings").json()
     names = client.get("/api/v1/players/adarsxh1/stats/openings?group_by=name&limit=1").json()
 
-    assert history == [{"time_class": "rapid", "day": "2026-10-31", "rating": 1500, "games": 2}]
+    assert history == [
+        {"platform": "chesscom", "time_class": "rapid", "day": "2026-10-31", "rating": 1500,
+         "games": 2}
+    ]  # fmt: skip
     assert [(o["opening"], o["color"], o["games"]) for o in families] == [
         ("Scotch Game", "white", 2)
     ]

@@ -15,6 +15,10 @@ from dashboard.api import DEFAULT_PLATFORM, ApiClient, filter_params
 CACHE_SECONDS = 60  # stats change only after a sync or an analysis
 # Platforms the sidebar offers, with their display names (ADR-038: separate accounts).
 PLATFORMS = {"chesscom": "Chess.com", "lichess": "Lichess"}
+# "All": every linked account together (ADR-040); ratings still per platform.
+ALL = "all"
+CHOICES = {ALL: "All", **PLATFORMS}
+ALL_NAME = "Chess.com / Lichess"
 
 
 @dataclass(frozen=True)
@@ -31,7 +35,18 @@ class Selection:
 
     @property
     def platform_name(self) -> str:
-        return PLATFORMS[self.platform]
+        return PLATFORMS.get(self.platform, ALL_NAME)
+
+    @property
+    def combined(self) -> bool:
+        """All the user's linked accounts together, not one player."""
+        return self.platform == ALL
+
+    def is_me(self, platform: str, username: str) -> bool:
+        """Is this side of a game the selected player (or, combined, any linked account)?"""
+        if self.combined:
+            return (platform, username.lower()) in linked()
+        return platform == self.platform and username.lower() == self.username.lower()
 
 
 def platform() -> str:
@@ -40,7 +55,16 @@ def platform() -> str:
 
 
 def platform_name() -> str:
-    return PLATFORMS[platform()]
+    return PLATFORMS.get(platform(), ALL_NAME)
+
+
+def linked() -> set[tuple[str, str]]:
+    """The signed-in user's linked accounts: (platform, lower-case username)."""
+    return {(p, u.lower()) for p, u in st.session_state.get("linked", [])}
+
+
+def remember_linked(players: list[dict[str, Any]]) -> None:
+    st.session_state["linked"] = [(p["platform"], p["username"]) for p in players]
 
 
 def switch_platform() -> None:
@@ -76,23 +100,40 @@ def start(signed: dict[str, Any], me: dict[str, Any]) -> None:
         usernames.setdefault(player["platform"], player["username"])
     st.session_state["usernames"] = usernames
     st.session_state["username"] = usernames.get(platform(), "")
+    remember_linked(me["players"])
 
 
 def end() -> None:
     """Forget the sign-in and everything chosen with it."""
-    for key in ("token", "email", "usernames", "username"):
+    for key in ("token", "email", "usernames", "username", "linked"):
         st.session_state.pop(key, None)
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
 def stats(username: str, view: str, params: tuple[tuple[str, str], ...]) -> Any:
-    """Cached per player, view and filters (`params` is a tuple so it can be hashed)."""
+    """One stats view for the selection: one player, or (platform "all") every linked
+    account. Cached per player (or user), view and filters."""
+    query = dict(params)
+    if query.pop("platform", None) == ALL:
+        return _my_stats(st.session_state.get("token", ""), view, tuple(sorted(query.items())))
+    return _player_stats(username, view, params)
+
+
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+def _player_stats(username: str, view: str, params: tuple[tuple[str, str], ...]) -> Any:
     return client().stats(username, view, dict(params))
 
 
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+def _my_stats(token: str, view: str, params: tuple[tuple[str, str], ...]) -> Any:
+    """Keyed by the session token too: each user's combined stats are their own."""
+    return client().my_stats(view, dict(params))
+
+
 def selection() -> Selection | None:
-    """The player and filters chosen in the sidebar; None until a player is entered."""
-    username = st.session_state.get("username", "").strip()
+    """The player and filters chosen in the sidebar; None until a player is entered.
+    With "All", the player is every linked account (the name is only a label)."""
+    username = "All my accounts" if platform() == ALL else st.session_state.get("username", "")
+    username = username.strip()
     if not username:
         return None
     since, until = (list(st.session_state.get("dates") or ()) + [None, None])[:2]

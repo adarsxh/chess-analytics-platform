@@ -21,7 +21,8 @@ def results_frame(breakdown: dict[str, dict[str, Any]], order: list[str]) -> pd.
 
 
 def rating_frame(points: list[dict[str, Any]]) -> pd.DataFrame:
-    frame = pd.DataFrame(points, columns=["time_class", "day", "rating", "games"])
+    frame = pd.DataFrame(points, columns=["platform", "time_class", "day", "rating", "games"])
+    frame["platform"] = frame["platform"].astype(object).fillna("chesscom")  # older APIs
     frame["day"] = pd.to_datetime(frame["day"])
     return frame
 

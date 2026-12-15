@@ -150,6 +150,9 @@ class FakeApi:
             return self.overview
         return self.stats_override.get(view, STATS[view])
 
+    def my_stats(self, view: str, params: dict) -> object:
+        return self.stats("ALL", view, params)
+
 
 @pytest.fixture
 def fake_api(monkeypatch: pytest.MonkeyPatch) -> FakeApi:
@@ -485,3 +488,36 @@ def test_rating_axis_shows_whole_numbers_even_for_one_game() -> None:
 
     spread = pd.concat([one_game, one_game.assign(rating=1900)], ignore_index=True)
     assert "domain" not in rating_chart(spread).to_dict()["encoding"]["y"]["scale"]
+
+
+def test_all_my_accounts_uses_the_combined_stats(fake_api: FakeApi) -> None:
+    fake_api.known.add("ALL")
+    fake_api.stats_override["rating-history"] = [
+        {"platform": "chesscom", "time_class": "rapid", "day": "2026-11-01", "rating": 750,
+         "games": 5},
+        {"platform": "lichess", "time_class": "rapid", "day": "2026-11-02", "rating": 1700,
+         "games": 1},
+    ]  # fmt: skip
+    app = run(platform="all")
+
+    assert not app.exception
+    assert {username for username, _, _ in fake_api.calls} == {"ALL"}
+    assert all("platform" not in params for _, _, params in fake_api.calls)
+    assert app.header[0].value.endswith("All my accounts")
+    # Two platforms: each rating is its own choice, never one mixed line.
+    assert app.radio(key="rating_time_class").options == ["Chess.com rapid", "Lichess rapid"]
+
+
+def test_combined_stats_are_cached_per_user(fake_api: FakeApi) -> None:
+    fake_api.known.add("ALL")
+    run(platform="all", token="user-1")
+    calls = len(fake_api.calls)
+    run(platform="all", token="user-2")  # another user: not served user-1's numbers
+    assert len(fake_api.calls) > calls
+
+
+def test_combined_accuracy_page_has_no_analyse_all(fake_api: FakeApi) -> None:
+    fake_api.known.add("ALL")
+    app = run(page=accuracy_script, platform="all")
+    assert not app.exception
+    assert "Analyse all" not in [b.label for b in app.button]

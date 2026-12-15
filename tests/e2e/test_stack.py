@@ -191,6 +191,14 @@ def test_linking_an_account_queues_its_sync(api: httpx2.Client) -> None:
     assert ("lichess", "E2E_Lichess") in [(p["platform"], p["username"]) for p in me["players"]]
 
 
+def test_combined_stats_cover_both_platforms(api: httpx2.Client) -> None:
+    api.post("/api/v1/me/players", json={"platform": "chesscom", "username": PLAYER})
+    total = api.get("/api/v1/me/stats/overview").json()["total"]
+    assert total["games"] == 3  # 2 on Chess.com + 1 on Lichess
+    history = api.get("/api/v1/me/stats/rating-history").json()
+    assert {point["platform"] for point in history} == {"chesscom", "lichess"}
+
+
 def test_the_dashboard_is_up() -> None:
     # Its behaviour is tested with AppTest in frontend/tests; here: the image starts and serves.
     response = httpx2.get(f"{DASHBOARD}/_stcore/health", timeout=10)

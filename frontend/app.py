@@ -28,14 +28,17 @@ with st.sidebar:
     st.title("♟ Chess Analytics")
     st.segmented_control(
         "Platform",
-        list(session.PLATFORMS),
-        format_func=session.PLATFORMS.get,
+        list(session.CHOICES),
+        format_func=session.CHOICES.get,
         default="chesscom",
         required=True,
         key="platform",
         on_change=session.switch_platform,
     )
-    st.text_input(f"{session.platform_name()} username", key="username")
+    if session.platform() == session.ALL:
+        st.caption("Every account linked under *My accounts*, together.")
+    else:
+        st.text_input(f"{session.platform_name()} username", key="username")
     st.selectbox("Time class", ["all", *TIME_CLASSES], key="time_class")
     st.date_input("Dates (optional)", value=(), key="dates", format="YYYY-MM-DD")
 
@@ -43,6 +46,8 @@ with st.sidebar:
     jobs.show_result(SYNC_JOB, "Sync")
     if jobs.active(SYNC_JOB):
         jobs.follow(SYNC_JOB, "Sync")
+    elif selected is not None and selected.combined:
+        st.caption("Pick Chess.com or Lichess to sync it.")
     elif st.button(
         f"Sync from {session.platform_name()}",
         disabled=selected is None,

@@ -1,0 +1,100 @@
+"""Statistics over all the signed-in user's linked accounts together (ADR-040)."""
+
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
+
+from chess_analytics.api.app import create_app
+from chess_analytics.api.dependencies import get_session_factory
+from chess_analytics.domain.game import Color, GameResult, Outcome, ParsedPlayer, TimeClass
+
+from .factories import store_game
+
+pytestmark = pytest.mark.integration
+
+
+def side(color: Color, uuid: str, name: str, rating: int, code: str, outcome: Outcome):
+    return ParsedPlayer(color, uuid, name, rating, code, outcome, None)
+
+
+@pytest.fixture
+def api(make_settings, session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
+    app = create_app(make_settings())
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
+    with TestClient(app) as client:
+        token = client.post(
+            "/api/v1/auth/register",
+            json={"email": "me@example.test", "password": "a long password"},
+        )
+        client.headers["Authorization"] = f"Bearer {token.json()['token']}"
+        yield client  # fmt: skip
+
+
+@pytest.fixture
+def two_platforms(session_factory) -> None:
+    """A Chess.com win as White (1500) and a Lichess loss as Black (1900)."""
+    store_game(
+        session_factory,
+        white=side(Color.WHITE, "uuid-me", "MeOnChesscom", 1500, "win", Outcome.WIN),
+        black=side(Color.BLACK, "uuid-a", "OppA", 1480, "resigned", Outcome.LOSS),
+    )
+    store_game(session_factory, platform="lichess", time_class=TimeClass.BLITZ,
+               result=GameResult.WHITE_WIN,
+               white=side(Color.WHITE, "oppb", "OppB", 1910, "win", Outcome.WIN),
+               black=side(Color.BLACK, "meonlichess", "MeOnLichess", 1900, "checkmated",
+                          Outcome.LOSS))  # fmt: skip
+
+
+def link(api: TestClient, platform: str, username: str) -> None:
+    response = api.post("/api/v1/me/players", json={"platform": platform, "username": username})
+    assert response.status_code == 201, response.text
+
+
+def test_combined_stats_cover_every_linked_account(api, two_platforms) -> None:
+    link(api, "chesscom", "MeOnChesscom")
+    link(api, "lichess", "MeOnLichess")
+
+    overview = api.get("/api/v1/me/stats/overview").json()
+    assert overview["total"]["games"] == 2
+    assert (overview["total"]["wins"], overview["total"]["losses"]) == (1, 1)
+    assert set(overview["by_time_class"]) == {"rapid", "blitz"}
+    assert set(overview["by_color"]) == {"white", "black"}
+
+
+def test_ratings_stay_per_platform(api, two_platforms) -> None:
+    link(api, "chesscom", "MeOnChesscom")
+    link(api, "lichess", "MeOnLichess")
+
+    history = api.get("/api/v1/me/stats/rating-history").json()
+    assert [(p["platform"], p["time_class"], p["rating"]) for p in history] == [
+        ("chesscom", "rapid", 1500), ("lichess", "blitz", 1900),
+    ]  # fmt: skip
+
+
+def test_filters_apply_to_the_combined_games(api, two_platforms) -> None:
+    link(api, "chesscom", "MeOnChesscom")
+    link(api, "lichess", "MeOnLichess")
+    blitz = api.get("/api/v1/me/stats/overview", params={"time_class": "blitz"}).json()
+    assert blitz["total"]["games"] == 1 and blitz["total"]["losses"] == 1
+
+
+def test_only_linked_accounts_count(api, two_platforms) -> None:
+    link(api, "lichess", "MeOnLichess")
+    assert api.get("/api/v1/me/stats/overview").json()["total"]["games"] == 1
+
+
+def test_without_linked_accounts_it_says_so(api) -> None:
+    response = api.get("/api/v1/me/stats/overview")
+    assert (response.status_code, response.json()) == (
+        404,
+        {"detail": "link a chess account first"},
+    )
+
+
+def test_combined_stats_need_a_session(make_settings, session_factory) -> None:
+    app = create_app(make_settings())
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
+    with TestClient(app) as anonymous:
+        assert anonymous.get("/api/v1/me/stats/overview").status_code == 401

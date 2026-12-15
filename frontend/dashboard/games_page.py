@@ -17,6 +17,9 @@ def render() -> None:
             f"or enter a username in the sidebar to list games."
         )
         return
+    if selected.combined:
+        st.info("Games are listed per account: pick Chess.com or Lichess in the sidebar.")
+        return
     page = st.session_state.get("games_page", 1)
     try:
         listing = session.client().games(selected.username, limit=PAGE_SIZE,
