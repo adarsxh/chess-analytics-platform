@@ -1280,3 +1280,42 @@ which moves, in their own games, lead to good and bad results.
 - (+) Shows, from the user's own games, where a line goes right or wrong (e.g. as Black
   against 1.e4: 58.8 % with 1...d5, 47.2 % with 1...e5).
 - (−) Small samples deep in the tree; the table marks them.
+
+## ADR-038: Lichess as a second platform, behind the same GameSource
+
+- **Status:** Accepted · **Date:** 2026-12-15
+
+### Context
+V3 adds Lichess. The ingestion contract (`GameSource`) was built around Chess.com's monthly
+archives with ETags; Lichess exports a user's games as one NDJSON stream filtered by date,
+without ETags. Lichess also has a classical time class and reports how a game ended as a
+`status`, not as per-player result codes. The user chose separate accounts per platform,
+with a platform switch in the dashboard (a combined view waits for V4 users).
+
+### Decision
+- **Same contract, no new sync code:** the Lichess adapter presents each calendar month,
+  from the account's creation, as one archive (a `since`/`until` window).
+- **Skip finished months:** a month fetched at least a day after it ended is stored with
+  the etag `lichess-month-complete`; asking for it again with that tag answers "not
+  modified" without a request. Only the current (and just-ended) month is downloaded on
+  each sync. A full refresh ignores the tags and downloads everything.
+- **A `classical` time class** (migration 0008), used only by Lichess.
+- **Shared result codes:** the mapper translates Lichess's status into the codes Chess.com
+  defined (checkmated, resigned, timeout, ...), so the analytics need no per-platform SQL.
+- **Ratings after the game** on both platforms (Lichess: rating + ratingDiff).
+- One adapter registry (`ingestion/sources.py`) used by the worker and the CLI; retries
+  shared by both adapters (`ingestion/http.py`).
+
+### Alternatives
+- **A per-game cursor (newest game seen) instead of months:** fewer requests, but a second
+  kind of incremental state next to `archive_fetches`.
+- **Re-fetch every month on every sync:** simplest, but years of history per sync against
+  Lichess's rate limit.
+- **Fold classical into rapid; store Lichess statuses as received:** rejected by the user.
+
+### Consequences
+- (+) Sync, processing, analysis and every statistic work for Lichess unchanged.
+- (−) A correspondence game created in a month and finished after it was marked complete
+  is missed until a full refresh.
+- (−) "draw" is a new shared code: Lichess does not say whether a draw was agreed, by
+  repetition or by the 50-move rule.

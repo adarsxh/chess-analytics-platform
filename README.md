@@ -30,7 +30,7 @@ talks to the backend only over HTTP.
 |---|---|
 | V1 | Chess.com ingestion, Stockfish analysis, basic dashboard |
 | V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), studying your own positions on a board, deeper openings (Phases 8–17) |
-| V3 | Multiple platforms through additional ingestion adapters |
+| V3 | Lichess next to Chess.com: Lichess ingestion (Phase 18, done), a platform switch in the dashboard (Phase 19) |
 | V4 | User accounts, auth, user-specific analytics, background processing |
 | V5 | Cloud deployment, managed DB, scalable workers, monitoring |
 | V6 | Airflow orchestration, data quality, Parquet/Delta analytics |
@@ -67,6 +67,7 @@ docker compose down              # stop containers (add -v to also delete DB dat
 ```bash
 uv run python -m chess_analytics sync <username>                  # incremental
 uv run python -m chess_analytics sync <username> --full-refresh   # ignore stored ETags
+uv run python -m chess_analytics sync <username> --platform lichess  # Lichess (default: chesscom)
 ```
 
 Each monthly archive is fetched with its stored ETag, so unchanged months cost one cheap

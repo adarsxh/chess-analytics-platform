@@ -25,6 +25,7 @@ from chess_analytics.ingestion.base import (
     SourceUnavailableError,
 )
 from chess_analytics.ingestion.chesscom import mapping as chesscom_mapping
+from chess_analytics.ingestion.lichess import mapping as lichess_mapping
 from chess_analytics.storage.repositories.jobs import PRIORITY_BACKGROUND, JobRepository
 from chess_analytics.storage.repositories.players import PlayerRepository
 from chess_analytics.storage.repositories.queries import GameQueries
@@ -36,6 +37,7 @@ BATCH_SIZE = 100  # ≈ 30–60 s of requests
 # Per platform: a profile payload → its two-letter country code (or None).
 COUNTRY_PARSERS: Mapping[str, Callable[[Mapping[str, Any]], str | None]] = {
     chesscom_mapping.PLATFORM: chesscom_mapping.profile_country,
+    lichess_mapping.PLATFORM: lichess_mapping.profile_country,
 }
 
 log = structlog.get_logger(__name__)

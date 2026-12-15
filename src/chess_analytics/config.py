@@ -52,6 +52,15 @@ class Settings(BaseSettings):
     )
     chesscom_timeout_seconds: float = Field(default=15.0, gt=0)
 
+    # Lichess public API (https://lichess.org/api). Lichess asks for one request at a
+    # time, and a full minute's pause after a 429 (Retry-After is honoured).
+    lichess_base_url: str = "https://lichess.org"
+    lichess_user_agent: str = (
+        "chess-analytics-platform/0.1 (+https://github.com/adarsxh/chess-analytics-platform)"
+    )
+    # Long enough for one month's NDJSON export to stream in.
+    lichess_timeout_seconds: float = Field(default=60.0, gt=0)
+
     # Worker (python -m chess_analytics.worker). The lease is how long a job stays
     # reserved without a heartbeat; heartbeats are sent every lease / 3.
     worker_poll_interval_seconds: float = Field(default=2.0, gt=0)

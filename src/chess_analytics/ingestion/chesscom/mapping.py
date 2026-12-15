@@ -36,6 +36,8 @@ from chess_analytics.parsing.pgn import parse_pgn
 
 PLATFORM = "chesscom"
 SUPPORTED_RULES = frozenset({"chess"})
+# Chess.com has no classical class (its long games are rapid).
+TIME_CLASSES = frozenset({TimeClass.BULLET, TimeClass.BLITZ, TimeClass.RAPID, TimeClass.DAILY})
 
 # Chess.com's documented result codes, by meaning. Variant-only codes
 # (kingofthehill, threecheck, bughousepartnerlose) can't occur for rules == "chess".
@@ -61,6 +63,8 @@ def to_parsed_game(payload: Mapping[str, Any]) -> ParsedGame:
 
 def _map(payload: Mapping[str, Any]) -> ParsedGame:
     time_class = TimeClass(payload["time_class"])
+    if time_class not in TIME_CLASSES:
+        raise ValueError(f"not a Chess.com time class: {time_class}")
     base_seconds, increment_seconds = parse_time_control(payload["time_control"], time_class)
     is_daily = time_class is TimeClass.DAILY
 
