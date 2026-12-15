@@ -109,14 +109,26 @@ def _rating_history(points: list[dict]) -> None:
                "Drag to pan, scroll to zoom, double-click to reset.")  # fmt: skip
 
 
+RATING_MIN_SPAN = 100  # with one game (or a flat rating) the axis still shows ± 50
+
+
 def rating_chart(frame) -> alt.Chart:
-    """Rating over time. Zoom and pan move only the time axis; the rating axis stays fixed."""
+    """Rating over time. Zoom and pan move only the time axis; the rating axis stays fixed.
+
+    Ratings are whole numbers: the axis never shows decimals, and a nearly flat history
+    gets a span of at least RATING_MIN_SPAN (else one game's axis reads "1,701.000000")."""
+    scale = alt.Scale(zero=False)
+    if not frame.empty:
+        low, high = int(frame["rating"].min()), int(frame["rating"].max())
+        if high - low < RATING_MIN_SPAN:
+            middle = (low + high) // 2
+            scale = alt.Scale(domain=[middle - RATING_MIN_SPAN // 2, middle + RATING_MIN_SPAN // 2])
     return (
         alt.Chart(frame)
         .mark_line(point=alt.OverlayMarkDef(size=12))
         .encode(
             x=alt.X("day:T", title=None, axis=time_axis()),
-            y=alt.Y("rating:Q", scale=alt.Scale(zero=False), title="Rating"),
+            y=alt.Y("rating:Q", scale=scale, title="Rating", axis=alt.Axis(format="d")),
             tooltip=[alt.Tooltip("day:T", format="%d %b %Y"), "time_class", "rating", "games"],
         )
         .interactive(bind_y=False)

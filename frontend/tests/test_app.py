@@ -462,3 +462,24 @@ def test_rating_chart_labels_months_with_year_and_zooms_only_in_time() -> None:
     assert "%b '%y" in label and "%d %b" in label
     (zoom,) = spec["params"]
     assert zoom["bind"] == "scales" and zoom["select"]["encodings"] == ["x"]
+
+
+def test_rating_axis_shows_whole_numbers_even_for_one_game() -> None:
+    import pandas as pd
+
+    from dashboard.overview_page import rating_chart
+
+    one_game = pd.DataFrame(
+        {
+            "day": [pd.Timestamp("2026-12-11")],
+            "time_class": ["rapid"],
+            "rating": [1701],
+            "games": [1],
+        }
+    )
+    y = rating_chart(one_game).to_dict()["encoding"]["y"]
+    assert y["axis"]["format"] == "d"
+    assert y["scale"]["domain"] == [1651, 1751]
+
+    spread = pd.concat([one_game, one_game.assign(rating=1900)], ignore_index=True)
+    assert "domain" not in rating_chart(spread).to_dict()["encoding"]["y"]["scale"]
