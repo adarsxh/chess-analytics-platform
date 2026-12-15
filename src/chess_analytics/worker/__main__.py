@@ -19,6 +19,7 @@ from chess_analytics.logging_setup import configure_logging
 from chess_analytics.storage.db import create_db_engine, create_session_factory
 from chess_analytics.worker.handlers import (
     build_handlers,
+    daily_tasks,
     register_engine_config,
     stockfish_holder,
 )
@@ -53,6 +54,7 @@ def main() -> None:
         worker_id=f"{socket.gethostname()}:{os.getpid()}",
         poll_interval=settings.worker_poll_interval_seconds,
         lease=timedelta(seconds=settings.worker_lease_seconds),
+        periodic=daily_tasks(settings, session_factory),
     )
     try:
         worker.run(stop)

@@ -4,7 +4,7 @@ Deliberately generic: domain tables never reference jobs, so this queue could la
 replaced (Celery, a cloud queue) without breaking lineage.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import CheckConstraint, Index, SmallInteger, func, text
@@ -66,3 +66,16 @@ class Job(IdMixin, TimestampsMixin, Base):
     last_error: Mapped[str | None]
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
+
+
+class ScheduleRun(Base):
+    """One row per scheduled task and day it ran (ADR-041). The primary key makes "once a
+    day" hold however many workers check the clock at the same moment."""
+
+    __tablename__ = "schedule_runs"
+    __table_args__ = ({"schema": OPS},)
+
+    name: Mapped[str] = mapped_column(primary_key=True)  # e.g. "daily_sync"
+    run_date: Mapped[date] = mapped_column(primary_key=True)  # UTC
+    ran_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    jobs_queued: Mapped[int]

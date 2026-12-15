@@ -286,7 +286,7 @@ the stored second-best line (migration 0007).
 | job_type | text | `sync_player` \| `analyse_game` \| `analyse_player` (ADR-028) \| `enrich_players` (ADR-033) |
 | payload | jsonb | Job parameters |
 | status | text | `queued` \| `running` \| `succeeded` \| `failed` \| `cancelled` (withdrawn while queued, ADR-028) |
-| priority | smallint | Lower runs first: 100 on demand, 200 auto-analysis after a sync, 300 bulk ("Analyse all") |
+| priority | smallint | Lower runs first: 100 on demand, 200 background (auto-analysis after a sync, the daily sync), 300 bulk ("Analyse all") |
 | attempts, max_attempts | smallint | |
 | run_after | timestamptz | Retry backoff |
 | locked_by, locked_until | text, timestamptz, nullable | Lease; expired lease = reclaimable |
@@ -301,6 +301,17 @@ Enqueueing uses `INSERT … ON CONFLICT (dedup_key) WHERE status IN ('queued','r
 predicate must be **literal SQL**, never bind parameters. Once psycopg prepares the statement
 (after 5 runs), Postgres plans it generically and can no longer match a parameterised
 predicate to the partial index (found in the first real run: the 11th job failed).
+
+**`ops.schedule_runs`**: one row per once-a-day task and the UTC day it ran (ADR-041).
+
+| Column | Type | Notes |
+|---|---|---|
+| name, run_date | text, date, PK | e.g. `daily_sync`, `2026-12-17` |
+| ran_at | timestamptz | |
+| jobs_queued | integer | Syncs queued that day |
+
+The primary key is the lock: of several workers checking the clock, only the one whose
+`INSERT … ON CONFLICT DO NOTHING` inserts the row runs the task.
 
 ### 4.5 `app` (V4, ADR-039)
 

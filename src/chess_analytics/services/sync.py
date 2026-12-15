@@ -22,8 +22,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from chess_analytics.ingestion.base import ArchiveFetchResult, GameSource, SourceError
 from chess_analytics.services.process import process_pending
 from chess_analytics.storage.models.core import Player
+from chess_analytics.storage.models.ops import Job
 from chess_analytics.storage.models.raw import IngestionRun
-from chess_analytics.storage.repositories.jobs import JobRepository
+from chess_analytics.storage.repositories.jobs import PRIORITY_ON_DEMAND, JobRepository
 from chess_analytics.storage.repositories.players import PlayerRepository
 from chess_analytics.storage.repositories.raw import RawRepository
 
@@ -41,12 +42,20 @@ def request_sync(
     already queued or running returns that job instead of queueing a second one.
     """
     with session_factory.begin() as session:
-        job, created = JobRepository(session).enqueue(
-            SYNC_JOB_TYPE,
-            {"platform": platform, "username": username},
-            dedup_key=f"sync:{platform}:{username.lower()}",
-        )
+        job, created = enqueue_sync(session, platform=platform, username=username)
         return job.id, created
+
+
+def enqueue_sync(
+    session: Session, *, platform: str, username: str, priority: int = PRIORITY_ON_DEMAND
+) -> tuple[Job, bool]:
+    """Queue a sync in the caller's transaction (deduplicated as in request_sync)."""
+    return JobRepository(session).enqueue(
+        SYNC_JOB_TYPE,
+        {"platform": platform, "username": username},
+        dedup_key=f"sync:{platform}:{username.lower()}",
+        priority=priority,
+    )
 
 
 @dataclass

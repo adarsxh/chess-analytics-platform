@@ -28,6 +28,7 @@ from chess_analytics.services.analyse import (
     queue_latest_for_analysis,
 )
 from chess_analytics.services.enrich import ENRICH_JOB_TYPE, enrich_opponents, queue_enrichment
+from chess_analytics.services.schedule import run_daily_sync
 from chess_analytics.services.sync import SYNC_JOB_TYPE, SyncSummary, sync_player
 from chess_analytics.storage.repositories.analysis import AnalysisRepository
 
@@ -250,3 +251,16 @@ def build_handlers(
 
 def stockfish_holder(settings: Settings) -> EngineHolder:
     return EngineHolder(lambda: StockfishEngine.from_settings(settings))
+
+
+def daily_tasks(
+    settings: Settings, session_factory: sessionmaker[Session]
+) -> Callable[[], None] | None:
+    """The clock-driven work this worker checks for between jobs (ADR-041)."""
+    if not settings.daily_sync_enabled:
+        return None
+
+    def check() -> None:
+        run_daily_sync(session_factory, hour_utc=settings.daily_sync_hour_utc)
+
+    return check

@@ -11,7 +11,7 @@
 
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import timedelta
 from typing import Any
 
@@ -34,6 +34,8 @@ class Worker:
         poll_interval: float = 2.0,
         lease: timedelta = timedelta(seconds=60),
         recover_interval: float = 30.0,
+        periodic: Callable[[], None] | None = None,
+        periodic_interval: float = 60.0,
     ) -> None:
         self._session_factory = session_factory
         self._handlers = handlers
@@ -42,11 +44,17 @@ class Worker:
         self._lease = lease
         self._recover_interval = recover_interval
         self._last_recovery = float("-inf")
+        # Clock-driven work between jobs, e.g. the daily sync (ADR-041). A failure is
+        # logged and retried at the next interval; it never stops the worker.
+        self._periodic = periodic
+        self._periodic_interval = periodic_interval
+        self._last_periodic = float("-inf")
 
     def run(self, stop: threading.Event) -> None:
         log.info("worker_started", worker_id=self.worker_id)
         while not stop.is_set():
             self._recover_if_due()
+            self._periodic_if_due()
             if not self.run_once():
                 stop.wait(self._poll_interval)  # idle: sleep, but wake at once on stop
         log.info("worker_stopped", worker_id=self.worker_id)
@@ -128,6 +136,16 @@ class Worker:
         if not recorded:
             # Our lease expired and the job was recovered: its new owner decides the outcome.
             log.warning("job_outcome_not_recorded", reason="lease no longer held")
+
+    def _periodic_if_due(self) -> None:
+        now = time.monotonic()
+        if self._periodic is None or now - self._last_periodic < self._periodic_interval:
+            return
+        self._last_periodic = now
+        try:
+            self._periodic()
+        except Exception:
+            log.exception("periodic_task_failed")
 
     def _recover_if_due(self) -> None:
         now = time.monotonic()

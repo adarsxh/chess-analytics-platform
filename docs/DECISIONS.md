@@ -1395,3 +1395,33 @@ to see them together in V4, not only one platform at a time.
 - (+) One view of all your chess, every chart included, with no new SQL.
 - (−) Accuracy from the sites (Chess.com's or Lichess's own) is two different formulas;
   the combined accuracy chart shows them under one "site" legend entry.
+
+## ADR-041: Daily sync of linked accounts, run by the workers
+
+- **Status:** Accepted · **Date:** 2026-12-16
+
+### Context
+Linked accounts (ADR-039) should stay up to date without clicking Sync. The user chose a
+daily automatic sync.
+
+### Decision
+- **The workers check the clock** between jobs, about once a minute. After the configured
+  hour (`CHESS_DAILY_SYNC_HOUR_UTC`, default 6 = 11:30 in India) the first worker to
+  insert today's `ops.schedule_runs` row queues a sync job for every linked account, in
+  the same transaction. The primary key makes it once a day however many workers run.
+- **Catch-up:** a laptop that was off at 06:00 syncs as soon as a worker starts that day.
+- **Background priority (200):** a sync or analysis someone is waiting for still goes
+  first. Syncs already queued are not doubled (the usual dedup key). Each sync then
+  queues the analysis of its latest games, as after any sync.
+- A failing check is logged and retried a minute later; it never stops the worker.
+- `CHESS_DAILY_SYNC_ENABLED=false` turns it off (the e2e stack does).
+
+### Alternatives
+- **A separate scheduler container (cron, APScheduler):** one more service to run and
+  monitor; and with the machine off at the hour, plain cron simply skips the day.
+- **Postgres `pg_cron`:** an extension outside the image we use; the queue logic would be
+  split between SQL and Python.
+
+### Consequences
+- (+) No new service; works with one worker or many; survives restarts.
+- (−) Per-day granularity only; a different schedule per user would need more state.
