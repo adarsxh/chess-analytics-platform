@@ -22,6 +22,14 @@ class NotFound(ApiError):
     """404: e.g. a player that was never synced, or a game not analysed yet."""
 
 
+class Unauthorized(ApiError):
+    """401: not signed in, or the session expired (ADR-039)."""
+
+
+class Rejected(ApiError):
+    """409 or 422: a request the API refused as made (e.g. the email is taken)."""
+
+
 DEFAULT_PLATFORM = "chesscom"
 
 
@@ -37,13 +45,48 @@ def filter_params(
 
 
 class ApiClient:
-    def __init__(self, base_url: str, *, transport: httpx2.BaseTransport | None = None) -> None:
-        self._http = httpx2.Client(base_url=base_url, timeout=15, transport=transport)
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        transport: httpx2.BaseTransport | None = None,
+        token: str | None = None,
+        http: httpx2.Client | None = None,
+    ) -> None:
+        self._http = http or httpx2.Client(base_url=base_url, timeout=15, transport=transport)
+        self._token = token
+
+    def signed_in_as(self, token: str | None) -> "ApiClient":
+        """The same connection pool, sending this session token (one per browser session)."""
+        return ApiClient(str(self._http.base_url), http=self._http, token=token)
 
     @classmethod
     def from_env(cls) -> "ApiClient":
         """CHESS_DASHBOARD_API_URL, e.g. http://api:8000 inside docker compose."""
         return cls(os.environ.get("CHESS_DASHBOARD_API_URL", DEFAULT_API_URL))
+
+    # --------------------------------------------------------------- accounts ---
+
+    def register(self, email: str, password: str) -> dict[str, Any]:
+        return self._request("POST", "/api/v1/auth/register",
+                             json={"email": email, "password": password})  # fmt: skip
+
+    def login(self, email: str, password: str) -> dict[str, Any]:
+        return self._request("POST", "/api/v1/auth/login",
+                             json={"email": email, "password": password})  # fmt: skip
+
+    def logout(self) -> None:
+        self._request("POST", "/api/v1/auth/logout")
+
+    def me(self) -> dict[str, Any]:
+        return self._get("/api/v1/me")
+
+    def link_player(self, platform: str, username: str) -> dict[str, Any]:
+        return self._request("POST", "/api/v1/me/players",
+                             json={"platform": platform, "username": username})  # fmt: skip
+
+    def unlink_player(self, platform: str, username: str) -> None:
+        self._request("DELETE", f"/api/v1/me/players/{platform}/{username}")
 
     # ---------------------------------------------------------------- players ---
 
@@ -110,20 +153,34 @@ class ApiClient:
     def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         return self._request("GET", path, params)
 
-    def _request(self, method: str, path: str, params: dict[str, Any] | None = None) -> Any:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        params: dict[str, Any] | None = None,
+        json: dict[str, Any] | None = None,
+    ) -> Any:
+        headers = {"Authorization": f"Bearer {self._token}"} if self._token else None
         try:
-            response = self._http.request(method, path, params=params)
+            response = self._http.request(method, path, params=params, json=json, headers=headers)
         except httpx2.TransportError as exc:
             raise ApiError(f"cannot reach the API at {self._http.base_url}: {exc}") from exc
         if response.status_code == 404:
             raise NotFound(_detail(response))
+        if response.status_code == 401:
+            raise Unauthorized(_detail(response))
+        if response.status_code in (409, 422):
+            raise Rejected(_detail(response))
         if response.is_error:
             raise ApiError(f"{response.status_code}: {_detail(response)}")
-        return response.json()
+        return response.json() if response.content else None
 
 
 def _detail(response: httpx2.Response) -> str:
     try:
-        return str(response.json().get("detail", response.text))
+        detail = response.json().get("detail", response.text)
     except ValueError:
         return response.text
+    if isinstance(detail, list):  # FastAPI validation errors: say which field, simply
+        return "; ".join(f"{e['loc'][-1]}: {e['msg']}" for e in detail if isinstance(e, dict))
+    return str(detail)

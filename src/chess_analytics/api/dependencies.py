@@ -3,11 +3,14 @@
 from collections.abc import Iterator
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from chess_analytics.config import Settings
+from chess_analytics.services.accounts import authenticate
+from chess_analytics.storage.models.app import User
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -37,3 +40,44 @@ SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 EngineDep = Annotated[Engine, Depends(get_engine)]
 SessionFactoryDep = Annotated[sessionmaker[Session], Depends(get_session_factory)]
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+# ------------------------------------------------------------------ accounts ---
+
+_bearer = HTTPBearer(auto_error=False)  # we raise our own 401 (with WWW-Authenticate)
+
+
+def get_token(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> str:
+    """The session token from `Authorization: Bearer <token>` (ADR-039)."""
+    if credentials is None:
+        raise _unauthorized("sign in first")
+    return credentials.credentials
+
+
+def get_current_user(
+    token: Annotated[str, Depends(get_token)],
+    factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> User:
+    # Its own short session: the user is read and the session closed before the handler
+    # runs, so authentication never holds a transaction open around the handler's work.
+    with factory() as session:
+        user = authenticate(session, token)
+        if user is not None:
+            session.expunge(user)  # usable after close: only its loaded columns are read
+    if user is None:
+        raise _unauthorized("session expired or unknown; sign in again")
+    return user
+
+
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+TokenDep = Annotated[str, Depends(get_token)]
+CurrentUserDep = Annotated[User, Depends(get_current_user)]

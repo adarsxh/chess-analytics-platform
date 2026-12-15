@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # Long enough for one month's NDJSON export to stream in.
     lichess_timeout_seconds: float = Field(default=60.0, gt=0)
 
+    # Accounts (ADR-039): how long a sign-in lasts before the user must sign in again.
+    session_days: int = Field(default=30, ge=1, le=365)
+
     # Worker (python -m chess_analytics.worker). The lease is how long a job stays
     # reserved without a heartbeat; heartbeats are sent every lease / 3.
     worker_poll_interval_seconds: float = Field(default=2.0, gt=0)

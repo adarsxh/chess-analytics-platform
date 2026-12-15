@@ -18,7 +18,8 @@ RAW = "raw"
 CORE = "core"
 ANALYSIS = "analysis"
 OPS = "ops"
-SCHEMAS: tuple[str, ...] = (RAW, CORE, ANALYSIS, OPS)
+APP = "app"  # application accounts (V4, ADR-039): who uses the platform, not chess data
+SCHEMAS: tuple[str, ...] = (RAW, CORE, ANALYSIS, OPS, APP)
 
 # Deterministic constraint and index names. Without this, Postgres invents names and
 # migrations cannot reliably drop or alter constraints later. Postgres truncates names

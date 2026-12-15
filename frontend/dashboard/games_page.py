@@ -12,7 +12,10 @@ PAGE_SIZE = 50
 def render() -> None:
     selected = session.selection()
     if selected is None:
-        st.info(f"Enter your {session.platform_name()} username in the sidebar to list games.")
+        st.info(
+            f"Link your {session.platform_name()} account under *My accounts*, "
+            f"or enter a username in the sidebar to list games."
+        )
         return
     page = st.session_state.get("games_page", 1)
     try:

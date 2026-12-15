@@ -1323,3 +1323,43 @@ with a platform switch in the dashboard (a combined view waits for V4 users).
   is missed until a full refresh.
 - (−) "draw" is a new shared code: Lichess does not say whether a draw was agreed, by
   repetition or by the 50-move rule.
+
+## ADR-039: Email + password accounts with API sessions
+
+- **Status:** Accepted · **Date:** 2026-12-16
+
+### Context
+V4 brings user accounts. Until now anyone who could reach the API or dashboard saw and
+did everything. The user chose email + password (over Google or Lichess sign-in), no
+proof that a linked chess account is yours (games are public), a combined view over
+linked accounts and a daily automatic sync (Phases 22–23).
+
+### Decision
+- **Schema `app`:** `users`, `sessions`, `user_players` (migration 0009).
+- **Passwords:** argon2id (argon2-cffi, library defaults; rehashed at sign-in when the
+  defaults get stronger). 10 to 128 characters. Sign-in answers "wrong email or
+  password" for both a wrong password and an unknown email, and verifies a dummy hash for
+  unknown emails so timing doesn't reveal which addresses exist.
+- **Sessions:** the API issues a random 256-bit token (`Authorization: Bearer`); the
+  database stores only its SHA-256, so a leaked copy can't sign anyone in. 30 days.
+  Opaque tokens rather than JWTs: sign-out is a row delete, no key to manage.
+- **Every `/api/v1` endpoint needs a session** except `/auth/register` and
+  `/auth/login`; `/health` stays open. `/me` lists the user's linked players;
+  `POST /me/players` links one (a placeholder player if never synced) and queues its sync.
+- **Any signed-in user may view any player** (public data), as before.
+- **Dashboard:** a sign-in / create-account screen before anything else; the token lives
+  in Streamlit session state (per browser tab), never in a URL. Signing in fills each
+  platform's username with the first linked account. A "My accounts" page links and
+  removes accounts.
+
+### Alternatives
+- **Sign in with Google (OIDC) / Lichess OAuth:** no passwords stored, but outside setup
+  (Google) or Lichess users only; rejected by the user for now.
+- **JWT access tokens:** stateless, but no simple revocation.
+
+### Consequences
+- (+) Works offline, in CI and in the e2e stack with no outside service.
+- (−) A page reload signs out (Streamlit keeps no cookie of ours); acceptable locally,
+  to revisit with deployment (V5).
+- (−) No password reset or email verification until email sending exists (V5); no
+  sign-in rate limiting yet (V5, behind a public URL).

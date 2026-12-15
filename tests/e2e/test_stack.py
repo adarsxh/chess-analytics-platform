@@ -29,7 +29,18 @@ def api() -> httpx2.Client:
         while client.get("/health/ready").status_code != 200:
             assert time.monotonic() < deadline, "API never became ready"
             time.sleep(1)
+        client.headers["Authorization"] = f"Bearer {sign_in(client)}"
         yield client
+
+
+def sign_in(client: httpx2.Client) -> str:
+    """Register the e2e user, or sign in if an earlier run on this stack already did."""
+    credentials = {"email": "e2e@example.test", "password": "e2e password 123"}
+    response = client.post("/api/v1/auth/register", json=credentials)
+    if response.status_code == 409:
+        response = client.post("/api/v1/auth/login", json=credentials)
+    assert response.status_code in (200, 201), response.text
+    return response.json()["token"]
 
 
 def wait_for_job(api: httpx2.Client, job_id: int) -> dict:
@@ -165,6 +176,19 @@ def test_second_lichess_sync_is_idempotent(api: httpx2.Client) -> None:
     assert job["status"] == "succeeded", job
     games = api.get(f"/api/v1/players/{LICHESS_PLAYER}/games", params={"platform": "lichess"})
     assert games.json()["total"] == 1
+
+
+def test_signed_out_requests_are_refused(api: httpx2.Client) -> None:
+    assert httpx2.get(f"{API}/api/v1/players/{PLAYER}", timeout=10).status_code == 401
+
+
+def test_linking_an_account_queues_its_sync(api: httpx2.Client) -> None:
+    body = {"platform": "lichess", "username": LICHESS_PLAYER}
+    linked = api.post("/api/v1/me/players", json=body)
+    assert linked.status_code == 201, linked.text
+    assert wait_for_job(api, linked.json()["sync_job_id"])["status"] == "succeeded"
+    me = api.get("/api/v1/me").json()
+    assert ("lichess", "E2E_Lichess") in [(p["platform"], p["username"]) for p in me["players"]]
 
 
 def test_the_dashboard_is_up() -> None:

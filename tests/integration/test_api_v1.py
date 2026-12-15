@@ -41,11 +41,24 @@ ME = ParsedPlayer(Color.WHITE, "uuid-me", "Adarsxh1", 1500, "win", Outcome.WIN, 
 
 
 @pytest.fixture
-def client(make_settings, session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
+def anonymous(make_settings, session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
+    """A client that has not signed in."""
     app = create_app(make_settings())
     app.dependency_overrides[get_session_factory] = lambda: session_factory
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def client(anonymous: TestClient) -> TestClient:
+    """A client signed in as a fresh user (every endpoint but register/login needs one)."""
+    response = anonymous.post(
+        "/api/v1/auth/register",
+        json={"email": "tester@example.test", "password": "a long password"},
+    )
+    assert response.status_code == 201, response.text
+    anonymous.headers["Authorization"] = f"Bearer {response.json()['token']}"
+    return anonymous
 
 
 def add_game(session_factory, *, minutes_ago: int, me_white: bool = True, **overrides) -> int:

@@ -88,3 +88,35 @@ def test_explanation_url() -> None:
     api, seen = client_for(lambda r: httpx2.Response(200, json={"headline": "x"}))
     assert api.explanation(42, 7) == {"headline": "x"}
     assert seen[0].url.path == "/api/v1/games/42/moves/7/explanation"
+
+
+def test_signed_in_client_sends_its_token_and_shares_the_pool() -> None:
+    api, seen = client_for(lambda r: httpx2.Response(200, json={"players": []}))
+    signed = api.signed_in_as("t0k3n")
+    signed.me()
+    api.me()  # the shared client itself stays anonymous
+    assert seen[0].headers["Authorization"] == "Bearer t0k3n"
+    assert "Authorization" not in seen[1].headers
+
+
+@pytest.mark.parametrize(
+    ("status", "error"), [(401, "Unauthorized"), (409, "Rejected"), (422, "Rejected")]
+)
+def test_account_errors_have_their_own_types(status: int, error: str) -> None:
+    body = (
+        {"detail": [{"loc": ["body", "email"], "msg": "bad"}]}
+        if status == 422
+        else {"detail": "no"}
+    )
+    api, _ = client_for(lambda r: httpx2.Response(status, json=body))
+    with pytest.raises(ApiError) as caught:
+        api.login("me@example.test", "pw")
+    assert type(caught.value).__name__ == error
+    if status == 422:
+        assert str(caught.value) == "email: bad"
+
+
+def test_logout_accepts_an_empty_204() -> None:
+    api, seen = client_for(lambda r: httpx2.Response(204))
+    assert api.signed_in_as("t").logout() is None
+    assert (seen[0].method, seen[0].url.path) == ("POST", "/api/v1/auth/logout")

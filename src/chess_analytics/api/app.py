@@ -9,10 +9,11 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
 from chess_analytics import __version__
-from chess_analytics.api.routes import games, health, jobs, players, stats
+from chess_analytics.api.dependencies import get_current_user
+from chess_analytics.api.routes import accounts, games, health, jobs, players, stats
 from chess_analytics.config import Settings, get_settings
 from chess_analytics.logging_setup import configure_logging
 from chess_analytics.storage.db import create_db_engine, create_session_factory
@@ -43,6 +44,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Chess Analytics API", version=__version__, lifespan=lifespan)
     app.state.settings = settings
     app.include_router(health.router)  # unversioned: infrastructure checks, not clients
+    app.include_router(accounts.auth_router, prefix=API_V1)  # open: how you get a token
+    app.include_router(accounts.me_router, prefix=API_V1)  # signed in (per route)
+    signed_in = [Depends(get_current_user)]  # ADR-039: everything else needs a session
     for router in (players.router, stats.router, jobs.router, games.router):
-        app.include_router(router, prefix=API_V1)  # decision Q1-a
+        app.include_router(router, prefix=API_V1, dependencies=signed_in)  # decision Q1-a
     return app
