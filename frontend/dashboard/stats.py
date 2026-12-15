@@ -57,7 +57,7 @@ def load(title: str, *views: str) -> Loaded | None:
     """
     selected = session.selection()
     if selected is None:
-        st.info("Enter a Chess.com username in the sidebar to see statistics.")
+        st.info(f"Enter your {session.platform_name()} username in the sidebar to see statistics.")
         return None
     params = tuple(sorted(selected.params.items()))
     try:

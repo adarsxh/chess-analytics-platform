@@ -103,8 +103,10 @@ class FakeApi:
         self.posted.append(f"analysis:{game_id}")
         return {"job_id": 77}
 
-    def request_sync(self, username):
-        self.posted.append(f"sync:{username}")
+    def request_sync(self, username, platform="chesscom"):
+        self.posted.append(
+            f"sync:{username}" if platform == "chesscom" else f"sync:{platform}:{username}"
+        )
         return {"job_id": 88}
 
     def job(self, job_id):
@@ -216,6 +218,22 @@ def test_sync_button_queues_and_follows_a_sync(api: FakeApi) -> None:
     api.job_status = "failed"
     app.run()
     assert app.sidebar.error[0].value == "Sync failed: boom"
+
+
+def test_each_platform_keeps_its_own_username(api: FakeApi) -> None:
+    app = AppTest.from_file(APP, default_timeout=30)
+    app.run()
+    app.sidebar.text_input(key="username").input("me_on_chesscom").run()
+
+    app.sidebar.segmented_control(key="platform").set_value("lichess").run()
+    username = app.sidebar.text_input(key="username")
+    assert (username.label, username.value) == ("Lichess username", "")
+    username.input("me_on_lichess").run()
+    next(b for b in app.sidebar.button if b.label == "Sync from Lichess").click().run()
+    assert api.posted == ["sync:lichess:me_on_lichess"]
+
+    app.sidebar.segmented_control(key="platform").set_value("chesscom").run()
+    assert app.sidebar.text_input(key="username").value == "me_on_chesscom"
 
 
 def test_the_game_page_shows_only_my_moves_unless_asked(api: FakeApi) -> None:

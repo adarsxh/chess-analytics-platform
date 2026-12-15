@@ -129,15 +129,15 @@ class FakeApi:
         self.progress, self.posted = IDLE, []
         self.stats_override: dict = {}
 
-    def analysis_progress(self, username: str) -> dict:
+    def analysis_progress(self, username: str, platform: str = "chesscom") -> dict:
         return self.progress
 
-    def request_analyse_all(self, username: str) -> dict:
+    def request_analyse_all(self, username: str, platform: str = "chesscom") -> dict:
         self.posted.append(f"analyse_all:{username}")
         self.progress = BUSY
         return {"job_id": 1}
 
-    def stop_analyse_all(self, username: str) -> dict:
+    def stop_analyse_all(self, username: str, platform: str = "chesscom") -> dict:
         self.posted.append(f"stop:{username}")
         self.progress = IDLE
         return {"cancelled": 1}
@@ -209,7 +209,7 @@ ALL_PAGES = pytest.mark.parametrize(
 def test_asks_for_a_username_first(fake_api: FakeApi, page) -> None:
     app = run(page=page)
     assert not app.exception
-    assert "Enter a Chess.com username" in app.info[0].value
+    assert "Enter your Chess.com username" in app.info[0].value
     assert fake_api.calls == []
 
 

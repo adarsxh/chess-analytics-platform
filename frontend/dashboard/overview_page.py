@@ -3,7 +3,7 @@
 import altair as alt
 import streamlit as st
 
-from dashboard import insights, move_list
+from dashboard import insights, move_list, session
 from dashboard.stats import OUTCOME_COLORS, load, time_axis
 from dashboard.tables import COLORS, OUTCOMES, TIME_CLASSES, rating_frame, results_frame
 
@@ -26,7 +26,7 @@ def _headline(overview: dict, accuracy: dict) -> None:
     columns[2].metric(
         "Accuracy",
         f"{summary['accuracy']} %" if summary["accuracy"] is not None else "–",
-        help="Our own accuracy from Stockfish, not Chess.com's",
+        help=f"Our own accuracy from Stockfish, not {session.platform_name()}'s",
     )
     columns[3].metric("Blunders / game", summary["blunders_per_game"] or "–")
     analysed = (

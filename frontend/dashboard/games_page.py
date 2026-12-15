@@ -12,13 +12,14 @@ PAGE_SIZE = 50
 def render() -> None:
     selected = session.selection()
     if selected is None:
-        st.info("Enter a Chess.com username in the sidebar to list games.")
+        st.info(f"Enter your {session.platform_name()} username in the sidebar to list games.")
         return
     page = st.session_state.get("games_page", 1)
     try:
         listing = session.client().games(selected.username, limit=PAGE_SIZE,
                                          offset=(page - 1) * PAGE_SIZE,
-                                         time_class=selected.time_class)  # fmt: skip
+                                         time_class=selected.time_class,
+                                         platform=selected.platform)  # fmt: skip
         quality = session.stats(
             selected.username, "accuracy", tuple(sorted(selected.params.items()))
         )

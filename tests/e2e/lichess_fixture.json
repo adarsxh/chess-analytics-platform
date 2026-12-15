@@ -1,0 +1,73 @@
+{
+  "_comment": "Synthetic Lichess data for the e2e stack: made-up players and game.",
+  "user": {
+    "id": "e2e_lichess",
+    "username": "E2E_Lichess",
+    "createdAt": 1794249000000
+  },
+  "games": [
+    {
+      "id": "e2eLich1",
+      "rated": true,
+      "variant": "standard",
+      "speed": "rapid",
+      "perf": "rapid",
+      "createdAt": 1794335400000,
+      "lastMoveAt": 1794335460000,
+      "status": "mate",
+      "source": "pool",
+      "players": {
+        "white": {
+          "user": {
+            "name": "Lichess_Opponent",
+            "id": "lichess_opponent"
+          },
+          "rating": 1500,
+          "ratingDiff": -6,
+          "analysis": {
+            "accuracy": 12
+          }
+        },
+        "black": {
+          "user": {
+            "name": "E2E_Lichess",
+            "id": "e2e_lichess"
+          },
+          "rating": 1480,
+          "ratingDiff": 6,
+          "analysis": {
+            "accuracy": 99
+          }
+        }
+      },
+      "winner": "black",
+      "opening": {
+        "eco": "C00",
+        "name": "Barnes Opening: Fool's Mate",
+        "ply": 4
+      },
+      "moves": "f3 e5 g4 Qh4#",
+      "clocks": [
+        60003,
+        60003,
+        59803,
+        60103
+      ],
+      "pgn": "[Event \"rated rapid game\"]\n[Site \"https://lichess.org/e2eLich1\"]\n[Result \"0-1\"]\n[UTCDate \"2026.10.02\"]\n[UTCTime \"18:30:05\"]\n[TimeControl \"600+5\"]\n[ECO \"C00\"]\n[Termination \"Normal\"]\n\n1. f3 { [%clk 0:10:00] } 1... e5 { [%clk 0:10:00] }\n2. g4 { [%clk 0:09:58] } 2... Qh4# { [%clk 0:10:01] } 0-1\n",
+      "clock": {
+        "initial": 600,
+        "increment": 5,
+        "totalTime": 800
+      }
+    }
+  ],
+  "opponent_profiles": {
+    "lichess_opponent": {
+      "id": "lichess_opponent",
+      "username": "Lichess_Opponent",
+      "profile": {
+        "flag": "DE"
+      }
+    }
+  }
+}

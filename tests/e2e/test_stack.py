@@ -1,6 +1,6 @@
 """End-to-end: drive the running docker compose stack over HTTP, like a real client.
 
-    API → ops.jobs → worker container → stub Chess.com → raw → core → API
+    API → ops.jobs → worker container → stub Chess.com / Lichess → raw → core → API
                                       → Stockfish (real, in the image) → analysis → API
 
 Needs the e2e stack running (see tests/e2e/compose.yaml); excluded from normal runs.
@@ -18,6 +18,7 @@ pytestmark = pytest.mark.e2e
 API = os.environ.get("CHESS_E2E_API_URL", "http://127.0.0.1:18000")  # tests/e2e/compose.yaml
 DASHBOARD = os.environ.get("CHESS_E2E_DASHBOARD_URL", "http://127.0.0.1:18501")
 PLAYER = "e2e_player"  # served by tests/e2e/stub_chesscom.py
+LICHESS_PLAYER = "e2e_lichess"  # served by tests/e2e/stub_lichess.py
 JOB_TIMEOUT_SECONDS = 60
 
 
@@ -41,8 +42,8 @@ def wait_for_job(api: httpx2.Client, job_id: int) -> dict:
         time.sleep(0.5)
 
 
-def request_sync(api: httpx2.Client, username: str) -> int:
-    response = api.post(f"/api/v1/players/{username}/sync")
+def request_sync(api: httpx2.Client, username: str, platform: str = "chesscom") -> int:
+    response = api.post(f"/api/v1/players/{username}/sync", params={"platform": platform})
     assert response.status_code == 202, response.text
     return response.json()["job_id"]
 
@@ -128,6 +129,42 @@ def test_unknown_player_fails_permanently_without_retries(api: httpx2.Client) ->
     job = wait_for_job(api, request_sync(api, "no_such_player"))
     assert (job["status"], job["attempts"]) == ("failed", 1)
     assert "PermanentJobError: player not found" in job["last_error"]
+
+
+def test_lichess_sync_through_the_whole_stack(api: httpx2.Client) -> None:
+    lichess = {"platform": "lichess"}
+    job = wait_for_job(api, request_sync(api, LICHESS_PLAYER, "lichess"))
+    assert job["status"] == "succeeded", job
+
+    player = api.get(f"/api/v1/players/{LICHESS_PLAYER}", params=lichess).json()
+    assert player["record"] == {"games": 1, "wins": 1, "losses": 0, "draws": 0}
+    games = api.get(f"/api/v1/players/{LICHESS_PLAYER}/games", params=lichess).json()
+    (game,) = games["items"]
+    assert (game["color"], game["opponent_username"]) == ("black", "Lichess_Opponent")
+    detail = api.get(f"/api/v1/games/{game['game_id']}").json()
+    assert (detail["platform"], detail["url"]) == ("lichess", "https://lichess.org/e2eLich1")
+
+    # Separate accounts: the same name on Chess.com is a different (unknown) player.
+    assert api.get(f"/api/v1/players/{LICHESS_PLAYER}").status_code == 404
+
+
+def test_lichess_opponent_countries_are_fetched(api: httpx2.Client) -> None:
+    deadline = time.monotonic() + 60
+    path = f"/api/v1/players/{LICHESS_PLAYER}/stats/countries"
+    while True:
+        body = api.get(path, params={"platform": "lichess"}).json()
+        if body["coverage"]["not_checked_yet"] == 0:
+            break
+        assert time.monotonic() < deadline, f"profiles still not fetched: {body}"
+        time.sleep(0.5)
+    assert [(c["country_code"], c["games"]) for c in body["countries"]] == [("DE", 1)]
+
+
+def test_second_lichess_sync_is_idempotent(api: httpx2.Client) -> None:
+    job = wait_for_job(api, request_sync(api, LICHESS_PLAYER, "lichess"))
+    assert job["status"] == "succeeded", job
+    games = api.get(f"/api/v1/players/{LICHESS_PLAYER}/games", params={"platform": "lichess"})
+    assert games.json()["total"] == 1
 
 
 def test_the_dashboard_is_up() -> None:

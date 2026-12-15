@@ -22,11 +22,17 @@ class NotFound(ApiError):
     """404: e.g. a player that was never synced, or a game not analysed yet."""
 
 
+DEFAULT_PLATFORM = "chesscom"
+
+
 def filter_params(
-    time_class: str | None = None, since: date | None = None, until: date | None = None
+    time_class: str | None = None,
+    since: date | None = None,
+    until: date | None = None,
+    platform: str = DEFAULT_PLATFORM,
 ) -> dict[str, str]:
     """Query parameters for the stats endpoints; unset filters are left out."""
-    params = {"time_class": time_class, "since": since, "until": until}
+    params = {"platform": platform, "time_class": time_class, "since": since, "until": until}
     return {key: str(value) for key, value in params.items() if value is not None}
 
 
@@ -41,33 +47,42 @@ class ApiClient:
 
     # ---------------------------------------------------------------- players ---
 
-    def player(self, username: str) -> dict[str, Any]:
-        return self._get(f"/api/v1/players/{username}")
+    def player(self, username: str, *, platform: str = DEFAULT_PLATFORM) -> dict[str, Any]:
+        return self._get(f"/api/v1/players/{username}", {"platform": platform})
 
-    def request_sync(self, username: str) -> dict[str, Any]:
-        return self._request("POST", f"/api/v1/players/{username}/sync")
+    def request_sync(self, username: str, *, platform: str = DEFAULT_PLATFORM) -> dict[str, Any]:
+        return self._request("POST", f"/api/v1/players/{username}/sync", {"platform": platform})
 
     def job(self, job_id: int) -> dict[str, Any]:
         return self._get(f"/api/v1/jobs/{job_id}")
 
     def games(self, username: str, *, limit: int = 50, offset: int = 0,
-              time_class: str | None = None) -> dict[str, Any]:  # fmt: skip
-        params: dict[str, Any] = {"limit": limit, "offset": offset}
+              time_class: str | None = None,
+              platform: str = DEFAULT_PLATFORM) -> dict[str, Any]:  # fmt: skip
+        params: dict[str, Any] = {"platform": platform, "limit": limit, "offset": offset}
         if time_class:
             params["time_class"] = time_class
         return self._get(f"/api/v1/players/{username}/games", params)
 
-    def analysis_progress(self, username: str) -> dict[str, Any]:
+    def analysis_progress(
+        self, username: str, *, platform: str = DEFAULT_PLATFORM
+    ) -> dict[str, Any]:
         """How many of the player's games are analysed, queued and running."""
-        return self._get(f"/api/v1/players/{username}/analysis")
+        return self._get(f"/api/v1/players/{username}/analysis", {"platform": platform})
 
-    def request_analyse_all(self, username: str) -> dict[str, Any]:
+    def request_analyse_all(
+        self, username: str, *, platform: str = DEFAULT_PLATFORM
+    ) -> dict[str, Any]:
         """ "Analyse all": queue every game not yet analysed, behind other work (ADR-028)."""
-        return self._request("POST", f"/api/v1/players/{username}/analysis")
+        path = f"/api/v1/players/{username}/analysis"
+        return self._request("POST", path, {"platform": platform})
 
-    def stop_analyse_all(self, username: str) -> dict[str, Any]:
+    def stop_analyse_all(
+        self, username: str, *, platform: str = DEFAULT_PLATFORM
+    ) -> dict[str, Any]:
         """Withdraw the queued games of an "Analyse all"; running analyses finish."""
-        return self._request("DELETE", f"/api/v1/players/{username}/analysis")
+        path = f"/api/v1/players/{username}/analysis"
+        return self._request("DELETE", path, {"platform": platform})
 
     # ------------------------------------------------------------------ stats ---
 

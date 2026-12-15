@@ -3,7 +3,7 @@
 import altair as alt
 import streamlit as st
 
-from dashboard import analyse_all, move_list
+from dashboard import analyse_all, move_list, session
 from dashboard.stats import (
     ERROR_COLORS,
     MONTH_YEAR,
@@ -40,7 +40,7 @@ def _summary(accuracy: dict) -> None:
     columns[0].metric(
         "Accuracy",
         f"{summary['accuracy']} %" if summary["accuracy"] is not None else "–",
-        help="Our own accuracy from Stockfish, not Chess.com's",
+        help=f"Our own accuracy from Stockfish, not {session.platform_name()}'s",
     )
     for column, label, key in zip(
         columns[1:],
@@ -171,7 +171,8 @@ def _per_game(accuracy: dict) -> None:
         var_name="source",
         value_name="value",
     ).dropna(subset=["value"])
-    long["source"] = long["source"].map({"accuracy": "Ours", "source_accuracy": "Chess.com"})
+    site = session.platform_name()
+    long["source"] = long["source"].map({"accuracy": "Ours", "source_accuracy": site})
     chart = (
         alt.Chart(long)
         .mark_circle(size=70, opacity=0.85)  # dots: games are separate events, not a series
@@ -181,7 +182,7 @@ def _per_game(accuracy: dict) -> None:
             color=alt.Color(
                 "source:N",
                 title=None,
-                scale=alt.Scale(domain=["Ours", "Chess.com"], range=["#4c8bf5", "#f2a541"]),
+                scale=alt.Scale(domain=["Ours", site], range=["#4c8bf5", "#f2a541"]),
             ),
             tooltip=["end_time:T", "game_id", "outcome", "source", "value", "blunders"],
         )
@@ -190,6 +191,6 @@ def _per_game(accuracy: dict) -> None:
     errors = frame[["inaccuracies", "mistakes", "blunders"]].sum()
     st.caption(
         f"{len(frame)} games: {errors['inaccuracies']} inaccuracies, {errors['mistakes']} "
-        f"mistakes, {errors['blunders']} blunders. Chess.com reports accuracy for only some "
-        "games, and uses its own (private) formula."
+        f"mistakes, {errors['blunders']} blunders. {site} reports accuracy for only some "
+        "games, and uses its own formula."
     )

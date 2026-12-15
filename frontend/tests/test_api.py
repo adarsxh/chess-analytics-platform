@@ -23,13 +23,22 @@ def test_stats_requests_the_view_with_filters() -> None:
 
     assert api.stats("me", "overview", filter_params("rapid", date(2026, 1, 1))) == {"total": {}}
     assert str(seen[0].url) == (
-        "http://api.test/api/v1/players/me/stats/overview?time_class=rapid&since=2026-01-01"
+        "http://api.test/api/v1/players/me/stats/overview?platform=chesscom&time_class=rapid&since=2026-01-01"
     )
 
 
 def test_filter_params_leave_out_unset_filters() -> None:
-    assert filter_params() == {}
-    assert filter_params(until=date(2026, 2, 3)) == {"until": "2026-02-03"}
+    assert filter_params() == {"platform": "chesscom"}
+    assert filter_params(until=date(2026, 2, 3)) == {"platform": "chesscom", "until": "2026-02-03"}
+    assert filter_params(platform="lichess") == {"platform": "lichess"}
+
+
+def test_player_requests_carry_the_platform() -> None:
+    api, seen = client_for(lambda r: httpx2.Response(200, json={"job_id": 7, "items": []}))
+    api.request_sync("me", platform="lichess")
+    api.games("me", platform="lichess")
+    api.analysis_progress("me", platform="lichess")
+    assert {r.url.params["platform"] for r in seen} == {"lichess"}
 
 
 def test_posts_for_sync_and_analysis() -> None:

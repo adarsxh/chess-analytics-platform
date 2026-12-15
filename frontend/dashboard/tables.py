@@ -4,7 +4,7 @@ from typing import Any
 
 import pandas as pd
 
-TIME_CLASSES = ["bullet", "blitz", "rapid", "daily"]
+TIME_CLASSES = ["bullet", "blitz", "rapid", "classical", "daily"]
 COLORS = ["white", "black"]
 OUTCOMES = ["wins", "draws", "losses"]
 

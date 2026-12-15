@@ -116,7 +116,7 @@ def _header(game: dict) -> None:
     st.caption(
         f"{game['end_time'][:10]} · {game['time_class']} {game['time_control']} · "
         f"{game['opening_name'] or 'unknown opening'} · {game['termination'] or ''} · "
-        f"[view on Chess.com]({game['url']})"
+        f"[view on {session.PLATFORMS.get(game.get('platform'), 'the site')}]({game['url']})"
     )
 
 
