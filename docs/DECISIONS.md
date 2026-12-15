@@ -1305,6 +1305,10 @@ with a platform switch in the dashboard (a combined view waits for V4 users).
 - **Ratings after the game** on both platforms (Lichess: rating + ratingDiff).
 - One adapter registry (`ingestion/sources.py`) used by the worker and the CLI; retries
   shared by both adapters (`ingestion/http.py`).
+- **Dashboard (Phase 19):** a Chess.com / Lichess switch in the sidebar; each platform
+  keeps its own username, and every request carries `platform`. Lichess opening names
+  ("Ruy Lopez: Berlin Defense") group into families by the part before the colon.
+- **e2e:** a Lichess stub next to the Chess.com one; CI never calls either real API.
 
 ### Alternatives
 - **A per-game cursor (newest game seen) instead of months:** fewer requests, but a second

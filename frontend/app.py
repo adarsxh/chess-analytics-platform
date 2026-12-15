@@ -16,13 +16,22 @@ st.set_page_config(page_title="Chess Analytics", page_icon="♟", layout="wide")
 # Keep the sidebar's choices across page switches: Streamlit forgets a widget's value when
 # code switches pages (st.switch_page, e.g. from an Overview finding) unless it is set
 # again on every run. The fields still show the old text, but pages would get nothing.
-for _key in ("username", "time_class", "dates"):
+for _key in ("platform", "username", "time_class", "dates"):
     if _key in st.session_state:
         st.session_state[_key] = st.session_state[_key]
 
 with st.sidebar:
     st.title("♟ Chess Analytics")
-    st.text_input("Chess.com username", key="username", placeholder="e.g. hikaru")
+    st.segmented_control(
+        "Platform",
+        list(session.PLATFORMS),
+        format_func=session.PLATFORMS.get,
+        default="chesscom",
+        required=True,
+        key="platform",
+        on_change=session.switch_platform,
+    )
+    st.text_input(f"{session.platform_name()} username", key="username")
     st.selectbox("Time class", ["all", *TIME_CLASSES], key="time_class")
     st.date_input("Dates (optional)", value=(), key="dates", format="YYYY-MM-DD")
 
@@ -31,12 +40,15 @@ with st.sidebar:
     if jobs.active(SYNC_JOB):
         jobs.follow(SYNC_JOB, "Sync")
     elif st.button(
-        "Sync from Chess.com",
+        f"Sync from {session.platform_name()}",
         disabled=selected is None,
         width="stretch",
         help="Fetch new games; the 20 newest are then analysed in the background",
     ):
-        jobs.start(SYNC_JOB, lambda: session.client().request_sync(selected.username))
+        jobs.start(
+            SYNC_JOB,
+            lambda: session.client().request_sync(selected.username, platform=selected.platform),
+        )
         st.rerun()
 
 st.navigation(navigation.SECTIONS, expanded=True).run()  # every section open

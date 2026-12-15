@@ -1,6 +1,6 @@
 """Opponents page: results by the opponent's country (ADR-033).
 
-Countries come from opponents' Chess.com profiles, fetched in the background after each
+Countries come from opponents' profiles on the platform, fetched in the background after each
 sync, so the page says how many games have one yet. Almost every game is against a new
 opponent, so most countries have only a few games: a minimum filters out the noise.
 """
@@ -8,6 +8,7 @@ opponent, so most countries have only a few games: a minimum filters out the noi
 import altair as alt
 import streamlit as st
 
+from dashboard import session
 from dashboard.stats import load
 from dashboard.tables import countries_frame
 
@@ -40,7 +41,7 @@ def _coverage(coverage: dict) -> None:
     games, known, pending = coverage["games"], coverage["with_country"], coverage["not_checked_yet"]
     st.caption(
         f"The opponent's country is known for {known:,} of {games:,} games. Countries are "
-        "self-declared on Chess.com profiles."
+        f"self-declared on {session.platform_name()} profiles."
     )
     if pending:
         st.info(

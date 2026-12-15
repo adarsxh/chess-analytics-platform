@@ -169,6 +169,18 @@ def test_openings_by_family_and_by_name(session_factory, stats) -> None:
     ]
 
 
+def test_lichess_style_names_group_by_the_part_before_the_colon(session_factory, stats) -> None:
+    play(session_factory, opening="Ruy Lopez: Berlin Defense")
+    play(session_factory, opening="Ruy Lopez: Morphy Defense, Closed")
+    play(session_factory, opening="Sicilian Defense: Bowdler Attack", white=False)
+
+    families = stats.openings(me_id(session_factory))
+
+    assert [(o["opening"], o["games"]) for o in families] == [
+        ("Ruy Lopez", 2), ("Sicilian Defense", 1),
+    ]  # fmt: skip
+
+
 # ------------------------------------------------------- accuracy, errors ---
 
 

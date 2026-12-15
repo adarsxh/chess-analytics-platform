@@ -296,7 +296,8 @@ def test_a_clicked_segment_lists_its_moves(monkeypatch: pytest.MonkeyPatch) -> N
     assert app.markdown[0].value == "**Blunder · 30 s +**: 2 moves"
     assert app.dataframe[0].value["move"].tolist() == ["2. Qh5", "5... Bxf7"]
     assert fake.calls == [{"view": "moves", "dimension": "think_time", "bucket": "30s_plus",
-                           "label": "blunder", "limit": "50", "time_class": "blitz"}]  # fmt: skip
+                           "label": "blunder", "limit": "50", "time_class": "blitz",
+                           "platform": "chesscom"}]  # fmt: skip
 
 
 # ------------------------------------------------------------ replay, lines ---

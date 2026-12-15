@@ -31,7 +31,7 @@ def render(username: str) -> None:
 
 def _progress(username: str) -> dict | None:
     try:
-        return session.client().analysis_progress(username)
+        return session.client().analysis_progress(username, platform=session.platform())
     except ApiError as exc:
         st.warning(f"Can't read the analysis progress: {exc}")
         return None
@@ -61,7 +61,7 @@ def _idle(username: str, progress: dict) -> None:
         " Runs behind everything else, and can be stopped at any time.",
     ):
         try:
-            session.client().request_analyse_all(username)
+            session.client().request_analyse_all(username, platform=session.platform())
         except ApiError as exc:
             st.error(f"Couldn't start: {exc}")
             return
@@ -95,7 +95,7 @@ def _follow(username: str) -> None:
         "being analysed finish, and new games from a sync or opened by you are kept.",
     ):
         try:
-            stopped = session.client().stop_analyse_all(username)
+            stopped = session.client().stop_analyse_all(username, platform=session.platform())
         except ApiError as exc:
             st.error(f"Couldn't stop: {exc}")
             return

@@ -3,7 +3,7 @@ explorer (ADR-037)."""
 
 import streamlit as st
 
-from dashboard import explorer
+from dashboard import explorer, session
 from dashboard.stats import load
 from dashboard.tables import COLORS, openings_frame
 
@@ -34,5 +34,8 @@ def render() -> None:
                 ),
             },
         )
-    st.caption("Grouped by opening family from Chess.com's names (e.g. all Scotch Game lines).")
+    st.caption(
+        f"Grouped by opening family from {session.platform_name()}'s names "
+        "(e.g. all Scotch Game lines)."
+    )
     explorer.render()

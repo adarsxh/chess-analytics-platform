@@ -32,6 +32,9 @@ from chess_analytics.classification.moves import CP_CLAMP, WIN_CURVE_SLOPE
 # family is the name up to its first opening keyword ("Scotch Game"): 52 families. A
 # heuristic on Chess.com's naming, not an opening classification (that is planned for V2).
 OPENING_FAMILY_PATTERN = r"^(.*?\m(?:Opening|Defense|Defence|Game|Gambit|Attack|System)\M)"
+# Lichess names say it themselves: "Ruy Lopez: Berlin Defense" is family "Ruy Lopez".
+# Chess.com's names (from URL slugs) never contain a colon.
+NAMED_FAMILY_PATTERN = r"^([^:]+):"
 
 OpeningGrouping = Literal["family", "name"]
 
@@ -208,7 +211,8 @@ SELECT time_class, day, rating_after AS rating, games FROM daily ORDER BY time_c
         """The most played openings per colour, with the player's results in them."""
         where, params = filters.where()
         opening = (
-            "coalesce(substring(g.source_opening_name FROM :family_pattern), "
+            "coalesce(substring(g.source_opening_name FROM :named_family_pattern), "
+            "substring(g.source_opening_name FROM :family_pattern), "
             "g.source_opening_name, 'Unknown')"
             if group_by == "family"
             else "coalesce(g.source_opening_name, 'Unknown')"
@@ -227,6 +231,7 @@ LIMIT :limit
             {
                 "player_id": player_id,
                 "family_pattern": OPENING_FAMILY_PATTERN,
+                "named_family_pattern": NAMED_FAMILY_PATTERN,
                 "limit": limit,
                 **params,
             },  # fmt: skip
