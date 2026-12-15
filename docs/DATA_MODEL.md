@@ -12,6 +12,7 @@
 | `core` | Processed | Canonical, platform-neutral players, games, moves | **Current state**, rebuildable from `raw`; lineage via `raw_game_id` + `parser_version` |
 | `analysis` | Analysis | Engine configs, evaluations, classifications | **Versioned** per engine config and classifier version |
 | `ops` | Operations | Job queue | Operational state only; no domain lineage points here |
+| `app` | Application | User accounts, sessions, linked players (V4, ADR-039) | Current state |
 
 ## 2. ER diagram
 
@@ -301,6 +302,24 @@ predicate must be **literal SQL**, never bind parameters. Once psycopg prepares 
 (after 5 runs), Postgres plans it generically and can no longer match a parameterised
 predicate to the partial index (found in the first real run: the 11th job failed).
 
+### 4.5 `app` (V4, ADR-039)
+
+**`app.users`**: one row per account.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint PK | |
+| email | text | As typed; unique case-insensitively (`uq_users_lower_email` on `lower(email)`) |
+| password_hash | text | argon2id PHC string (algorithm, parameters, salt, hash) |
+| created_at, updated_at | timestamptz | |
+
+**`app.sessions`**: one row per sign-in. The client holds a random 256-bit token; only its
+SHA-256 (`token_hash`, unique) is stored. `expires_at` = sign-in + `CHESS_SESSION_DAYS`
+(30). Expired rows of a user are deleted at their next sign-in. FK user CASCADE.
+
+**`app.user_players`**: `(user_id, player_id)` PK; the chess accounts a user linked
+(unverified: games are public). FK user CASCADE, player RESTRICT; index on `player_id`.
+
 ## 5. Guarantees and what enforces them
 
 Every guarantee below is proven by an integration test in
@@ -387,5 +406,4 @@ later runs only new opponents.
 ## 8. Planned evolution
 
 - Own opening classification (cross-platform): a derived, versioned addition.
-- `users` and a user ↔ tracked player relationship (V4).
 - Parquet/DuckDB/Delta exports of `core` and `analysis` (V6).

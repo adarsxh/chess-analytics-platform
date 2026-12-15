@@ -31,7 +31,7 @@ talks to the backend only over HTTP.
 | V1 | Chess.com ingestion, Stockfish analysis, basic dashboard |
 | V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), studying your own positions on a board, deeper openings (Phases 8–17) |
 | V3 | Lichess next to Chess.com: Lichess ingestion (Phase 18, done), a platform switch in the dashboard (Phase 19, done) |
-| V4 | User accounts, auth, user-specific analytics, background processing |
+| V4 | Accounts: email + password sign-in and linked chess accounts (Phases 20–21, done), a combined Chess.com + Lichess view (22), daily automatic sync (23) |
 | V5 | Cloud deployment, managed DB, scalable workers, monitoring |
 | V6 | Airflow orchestration, data quality, Parquet/Delta analytics |
 
@@ -141,8 +141,18 @@ queued jobs wait in Postgres, and a job cut off mid-analysis is picked up again.
 Interactive docs: http://127.0.0.1:8000/docs (with the API running). Business endpoints are
 versioned under `/api/v1`; `/health` and `/health/ready` are not.
 
+**Every `/api/v1` endpoint needs a session** (ADR-039) except register and login: send
+`Authorization: Bearer <token>` with the token they return. Player endpoints take
+`platform=chesscom|lichess` (default `chesscom`).
+
 | Method | Path | Purpose |
 |---|---|---|
+| POST | `/api/v1/auth/register` | Create an account (`email`, `password` of 10+ characters) and sign in → token |
+| POST | `/api/v1/auth/login` | Sign in → token (30 days) |
+| POST | `/api/v1/auth/logout` | End this session |
+| GET | `/api/v1/me` | The signed-in user and their linked chess accounts |
+| POST | `/api/v1/me/players` | Link a chess account (`platform`, `username`) and queue its first sync |
+| DELETE | `/api/v1/me/players/{platform}/{username}` | Unlink an account (its games stay) |
 | POST | `/api/v1/players/{username}/sync` | Queue a sync → `202` + job (duplicates return the same job) |
 | GET | `/api/v1/jobs/{job_id}` | Job status: queued / running / succeeded / failed / cancelled |
 | GET | `/api/v1/players/{username}` | Profile and win/loss/draw record |
@@ -171,8 +181,10 @@ Accuracy is this project's own (ADR-026), so it differs from Chess.com's.
 ## Dashboard
 
 A Streamlit app in `frontend/` (its own project and image; it reaches the backend only
-through the API, ADR-005 / ADR-027). Pick a player and optional time class / dates in the
-sidebar; they apply to every page. **Statistics** pages: *Overview* (headline numbers,
+through the API, ADR-005 / ADR-027). **Sign in or create an account first** (a page reload
+signs out). *My accounts* links your Chess.com and Lichess accounts. Pick a platform, a
+player (your linked account by default) and optional time class / dates in the sidebar;
+they apply to every page. **Statistics** pages: *Overview* (headline numbers,
 *What stands out*: up to four findings in plain words, each opening the moves behind it;
 results by time class and colour, rating history), *Openings* (results per opening, as White
 and as Black, and an opening explorer: walk through your own games move by move, with your
@@ -193,7 +205,7 @@ mover's side, the move played as an arrow, the engine's best move and line hidde
 *Show best move*, which also explains why the move was a blunder, mistake or Great move
 (ADR-036). ◀ / ▶ replay the game one move at a time (moves strip and evaluation
 beside it), *Play the best line* / *Play their answer* step through the engine's lines,
-and ⏮ / ⏭ jump to your previous or next move. *Sync from Chess.com* in the sidebar
+and ⏮ / ⏭ jump to your previous or next move. *Sync from Chess.com* (or *Lichess*) in the sidebar
 queues a sync and follows it until it finishes.
 
 ```bash

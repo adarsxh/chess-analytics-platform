@@ -6,7 +6,7 @@ through dashboard.session and fetches what it needs from the API.
 
 import streamlit as st
 
-from dashboard import jobs, navigation, session
+from dashboard import accounts, jobs, navigation, session
 from dashboard.tables import TIME_CLASSES
 
 SYNC_JOB = "sync_job"
@@ -19,6 +19,10 @@ st.set_page_config(page_title="Chess Analytics", page_icon="♟", layout="wide")
 for _key in ("platform", "username", "time_class", "dates"):
     if _key in st.session_state:
         st.session_state[_key] = st.session_state[_key]
+
+if not session.signed_in():  # ADR-039: nothing but the sign-in screen until signed in
+    accounts.sign_in_screen()
+    st.stop()
 
 with st.sidebar:
     st.title("♟ Chess Analytics")
@@ -49,6 +53,12 @@ with st.sidebar:
             SYNC_JOB,
             lambda: session.client().request_sync(selected.username, platform=selected.platform),
         )
+        st.rerun()
+
+    st.divider()
+    st.caption(f"Signed in as {st.session_state.get('email', '')}")
+    if st.button("Sign out", width="stretch"):
+        accounts.sign_out()
         st.rerun()
 
 st.navigation(navigation.SECTIONS, expanded=True).run()  # every section open

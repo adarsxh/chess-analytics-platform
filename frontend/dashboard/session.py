@@ -54,8 +54,34 @@ def switch_platform() -> None:
 
 
 @st.cache_resource
-def client() -> ApiClient:
+def _shared_client() -> ApiClient:
     return ApiClient.from_env()
+
+
+def client() -> ApiClient:
+    """The API client, sending this browser session's sign-in token (ADR-039)."""
+    return _shared_client().signed_in_as(st.session_state.get("token"))
+
+
+def signed_in() -> bool:
+    return bool(st.session_state.get("token"))
+
+
+def start(signed: dict[str, Any], me: dict[str, Any]) -> None:
+    """Remember a sign-in; fill each platform's username with the first linked account."""
+    st.session_state["token"] = signed["token"]
+    st.session_state["email"] = signed["email"]
+    usernames: dict[str, str] = {}
+    for player in me["players"]:
+        usernames.setdefault(player["platform"], player["username"])
+    st.session_state["usernames"] = usernames
+    st.session_state["username"] = usernames.get(platform(), "")
+
+
+def end() -> None:
+    """Forget the sign-in and everything chosen with it."""
+    for key in ("token", "email", "usernames", "username"):
+        st.session_state.pop(key, None)
 
 
 @st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)

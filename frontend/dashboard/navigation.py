@@ -3,6 +3,7 @@
 import streamlit as st
 
 from dashboard import (
+    accounts,
     accuracy_page,
     game_page,
     games_page,
@@ -20,6 +21,8 @@ OPPONENTS = st.Page(opponents_page.render, title="Opponents", icon="🌍", url_p
 TIME = st.Page(time_page.render, title="Time", icon="⏱️", url_path="time")
 GAMES = st.Page(games_page.render, title="Games", icon="📋", url_path="games")
 GAME = st.Page(game_page.render, title="Game", icon="🔍", url_path="game")
+ACCOUNTS = st.Page(accounts.render, title="My accounts", icon="👤", url_path="accounts")
 
 # Sidebar sections: statistics over all (filtered) games, then single games.
-SECTIONS = {"Statistics": [OVERVIEW, OPENINGS, ACCURACY, TIME, OPPONENTS], "Games": [GAMES, GAME]}
+SECTIONS = {"Statistics": [OVERVIEW, OPENINGS, ACCURACY, TIME, OPPONENTS],
+            "Games": [GAMES, GAME], "Account": [ACCOUNTS]}  # fmt: skip

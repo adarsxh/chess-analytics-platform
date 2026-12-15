@@ -187,6 +187,7 @@ def run(username: str = "", page=None, **state) -> AppTest:
     """The whole app (Overview) by default, or one page function on its own."""
     if page is None:
         app = AppTest.from_file(APP, default_timeout=30)
+        app.session_state["token"] = "signed-in"  # past the sign-in screen
     else:
         app = AppTest.from_function(page, default_timeout=30)
     app.session_state["username"] = username
@@ -209,7 +210,7 @@ ALL_PAGES = pytest.mark.parametrize(
 def test_asks_for_a_username_first(fake_api: FakeApi, page) -> None:
     app = run(page=page)
     assert not app.exception
-    assert "Enter your Chess.com username" in app.info[0].value
+    assert "Link your Chess.com account" in app.info[0].value
     assert fake_api.calls == []
 
 
@@ -448,6 +449,7 @@ def test_sidebar_groups_statistics_and_games() -> None:
             for section, pages in navigation.SECTIONS.items()} == {
         "Statistics": ["Overview", "Openings", "Accuracy", "Time", "Opponents"],
         "Games": ["Games", "Game"],
+        "Account": ["My accounts"],
     }  # fmt: skip
 
 

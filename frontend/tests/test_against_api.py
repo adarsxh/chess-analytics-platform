@@ -13,6 +13,9 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
+from dashboard import session
+from dashboard.api import ApiClient
+
 pytestmark = pytest.mark.e2e
 
 API = os.environ.get("CHESS_E2E_API_URL", "http://127.0.0.1:18000")
@@ -20,15 +23,29 @@ APP = str(Path(__file__).resolve().parents[1] / "app.py")
 PLAYER = "e2e_player"  # synced by the backend's e2e tests, which run first in CI
 
 
+@pytest.fixture(scope="module")
+def token() -> str:
+    """Signed in as the backend e2e tests' user (they run first and register it)."""
+    credentials = {"email": "e2e@example.test", "password": "e2e password 123"}
+    response = httpx2.post(f"{API}/api/v1/auth/login", json=credentials, timeout=10)
+    if response.status_code == 401:  # run on its own: register first
+        response = httpx2.post(f"{API}/api/v1/auth/register", json=credentials, timeout=10)
+    response.raise_for_status()
+    return response.json()["token"]
+
+
 @pytest.fixture(autouse=True)
-def real_api(monkeypatch: pytest.MonkeyPatch) -> None:
+def real_api(monkeypatch: pytest.MonkeyPatch, token: str) -> None:
     monkeypatch.setenv("CHESS_DASHBOARD_API_URL", API)
     st.cache_resource.clear()
     st.cache_data.clear()
+    # AppTest has its own session state, so sign the client in directly.
+    monkeypatch.setattr(session, "client", lambda: ApiClient(API).signed_in_as(token))
 
 
 def test_overview_page_renders_real_responses() -> None:
     app = AppTest.from_file(APP, default_timeout=30)
+    app.session_state["token"] = "signed-in"  # past the sign-in screen (client is patched)
     app.session_state["username"] = PLAYER
     app.run()
 
@@ -112,7 +129,7 @@ def test_games_and_game_pages_render_real_responses() -> None:
     listing = games.dataframe[0].value
     assert len(listing) == 2 and listing["accuracy"].notna().all()  # both analysed
 
-    newest = int(httpx2.get(f"{API}/api/v1/players/{PLAYER}/games").json()["items"][0]["game_id"])
+    newest = int(session.client().games(PLAYER)["items"][0]["game_id"])
     game = AppTest.from_function(game_script, default_timeout=30)
     game.session_state["game_id"] = newest
     game.run()

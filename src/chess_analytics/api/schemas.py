@@ -455,3 +455,41 @@ class AccuracyStats(BaseModel):
     coverage: Coverage
     summary: QualitySummary
     games: list[GameQuality] = Field(description="Analysed games, newest first")
+
+
+# ------------------------------------------------------------------ accounts ---
+
+
+class Credentials(BaseModel):
+    # A light check only: a real address is proven by an email, which comes with V5.
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class SignedInResponse(BaseModel):
+    token: str  # send as `Authorization: Bearer <token>`
+    expires_at: datetime
+    user_id: int
+    email: str
+
+
+class LinkedPlayer(BaseModel):
+    player_id: int
+    platform: Platform
+    username: str
+
+
+class MeResponse(BaseModel):
+    user_id: int
+    email: str
+    players: list[LinkedPlayer]
+
+
+class LinkPlayerRequest(BaseModel):
+    platform: Platform
+    username: str = Field(pattern=USERNAME_PATTERN)
+
+
+class LinkPlayerResponse(BaseModel):
+    player: LinkedPlayer
+    sync_job_id: int  # the first sync is queued at once

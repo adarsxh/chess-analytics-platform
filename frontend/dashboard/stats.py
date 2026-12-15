@@ -57,7 +57,10 @@ def load(title: str, *views: str) -> Loaded | None:
     """
     selected = session.selection()
     if selected is None:
-        st.info(f"Enter your {session.platform_name()} username in the sidebar to see statistics.")
+        st.info(
+            f"Link your {session.platform_name()} account under *My accounts*, "
+            f"or enter a username in the sidebar to see statistics."
+        )
         return None
     params = tuple(sorted(selected.params.items()))
     try:

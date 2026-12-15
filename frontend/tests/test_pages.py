@@ -207,6 +207,7 @@ def test_unusable_analyses_explain_themselves(api: FakeApi, analysis, message, b
 
 def test_sync_button_queues_and_follows_a_sync(api: FakeApi) -> None:
     app = AppTest.from_file(APP, default_timeout=30)
+    app.session_state["token"] = "signed-in"
     app.session_state["username"] = "me"
     app.run()
     sync = next(b for b in app.sidebar.button if b.label == "Sync from Chess.com")
@@ -222,6 +223,7 @@ def test_sync_button_queues_and_follows_a_sync(api: FakeApi) -> None:
 
 def test_each_platform_keeps_its_own_username(api: FakeApi) -> None:
     app = AppTest.from_file(APP, default_timeout=30)
+    app.session_state["token"] = "signed-in"
     app.run()
     app.sidebar.text_input(key="username").input("me_on_chesscom").run()
 
