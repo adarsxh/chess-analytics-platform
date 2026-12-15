@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     # Long enough for one month's NDJSON export to stream in.
     lichess_timeout_seconds: float = Field(default=60.0, gt=0)
 
+    # Daily sync of every linked account (ADR-041), after this hour (UTC) each day.
+    # 06:00 UTC is 11:30 in India. Off: CHESS_DAILY_SYNC_ENABLED=false (e.g. the e2e stack).
+    daily_sync_enabled: bool = True
+    daily_sync_hour_utc: int = Field(default=6, ge=0, le=23)
+
     # Accounts (ADR-039): how long a sign-in lasts before the user must sign in again.
     session_days: int = Field(default=30, ge=1, le=365)
 

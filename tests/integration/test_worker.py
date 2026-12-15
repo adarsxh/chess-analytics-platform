@@ -116,6 +116,26 @@ def test_run_processes_jobs_until_stopped(session_factory) -> None:
     assert {job_state(session_factory, i).status for i in ids} == {"succeeded"}
 
 
+def test_periodic_work_runs_between_jobs_and_its_failures_are_contained(session_factory) -> None:
+    stop, calls = threading.Event(), []
+
+    def periodic() -> None:
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("database hiccup")  # logged; the worker carries on
+        stop.set()
+
+    make_worker(session_factory, {}, periodic=periodic, periodic_interval=0).run(stop)
+
+    assert len(calls) == 2
+
+
+def test_daily_tasks_are_off_when_disabled(make_settings) -> None:
+    from chess_analytics.worker.handlers import daily_tasks
+
+    assert daily_tasks(make_settings(daily_sync_enabled=False), None) is None  # type: ignore[arg-type]
+
+
 # ------------------------------------------------------------- heartbeats ---
 
 
