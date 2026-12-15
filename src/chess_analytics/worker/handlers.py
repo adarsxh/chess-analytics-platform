@@ -18,7 +18,7 @@ from chess_analytics.config import Settings
 from chess_analytics.engine.base import Engine, EngineError
 from chess_analytics.engine.stockfish import StockfishEngine
 from chess_analytics.ingestion.base import GameSource, PlayerNotFoundError, SourceUnavailableError
-from chess_analytics.ingestion.chesscom.client import ChessComClient
+from chess_analytics.ingestion.sources import UnsupportedPlatformError, open_source
 from chess_analytics.services.analyse import (
     ANALYSE_JOB_TYPE,
     ANALYSE_PLAYER_JOB_TYPE,
@@ -220,9 +220,10 @@ def build_handlers(
     """Wire real dependencies into the handlers."""
 
     def source_factory(platform: str) -> AbstractContextManager[GameSource]:
-        if platform != ChessComClient.platform:
-            raise PermanentJobError(f"unsupported platform: {platform}")
-        return ChessComClient.from_settings(settings)
+        try:
+            return open_source(platform, settings)
+        except UnsupportedPlatformError as exc:
+            raise PermanentJobError(str(exc)) from exc
 
     def on_synced(summary: SyncSummary) -> None:
         after_sync(summary, latest=settings.auto_analyse_latest_n,

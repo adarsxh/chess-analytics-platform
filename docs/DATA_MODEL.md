@@ -50,7 +50,7 @@
 - Foreign keys: `RESTRICT` by default; `CASCADE` only from a parent to its own children within a
   layer. Cross-layer FKs are always `RESTRICT`.
 - No soft deletes in V1.
-- `platform` values: `'chesscom'` (V1). Every natural key includes `platform`.
+- `platform` values: `'chesscom'` (V1), `'lichess'` (V3, ADR-038). Every natural key includes `platform`.
 
 ## 4. Tables
 
@@ -157,7 +157,7 @@ so concurrent lookups can't create duplicate placeholders). Opponents are player
 | raw_game_id | bigint FK → raw.raw_games | Lineage: the raw version this row was built from |
 | parser_version | integer | Lineage: the parser that built it |
 | rules | text | V1 processes only `chess` (ADR-006) |
-| time_class | text | `bullet` \| `blitz` \| `rapid` \| `daily` |
+| time_class | text | `bullet` \| `blitz` \| `rapid` \| `classical` (Lichess only) \| `daily` (Lichess correspondence too) |
 | time_control | text | As received, e.g. `600`, `180+2`, `1/86400` |
 | base_seconds, increment_seconds | integer, nullable | Parsed; daily → base only |
 | rated | boolean | |
@@ -347,7 +347,9 @@ later runs only new opponents.
 **Re-analysis with a new engine:** insert a new `analysis_configs` row and enqueue
 `analyse_game` per game. New `game_analyses` rows are created; old ones remain for comparison.
 
-## 7. Source facts (profiled 2026-11-12 on 2,413 real games)
+## 7. Source facts
+
+### Chess.com (profiled 2026-11-12 on 2,413 real games)
 
 - `rating` per side is the **post-game** rating (rating change matched the game's own result
   in 118 of ~120 consecutive pairs; it matched the previous game's result in 60).
@@ -359,6 +361,28 @@ later runs only new opponents.
 - Result codes seen: win, resigned, checkmated, abandoned, timeout, stalemate, repetition,
   insufficient, timevsinsufficient, agreed, 50move.
 - `If-None-Match` with the ETag returns 304; `Last-Modified` is unreliable.
+
+### Lichess (checked 2026-12-15 on a real export; ADR-038)
+
+- Games come as one NDJSON stream per user (`/api/games/user/{u}`), filterable by creation
+  time (`since`/`until`, ms). No ETag. Each calendar month is one "archive" in
+  `raw.archive_fetches`; a month fetched a day or more after it ended is stored with the
+  etag `lichess-month-complete` and skipped by later syncs (recorded as a 304, no request).
+- Game identity: 8-character `id`. Player identity: `user.id`, the lower-cased username,
+  which never changes (`core.players.platform_uuid`). No numeric player id.
+- `rating` per side is the **pre-game** rating; `ratingDiff` is the change. The mapper stores
+  `rating + ratingDiff`, so `rating_after` means the same on both platforms.
+- `status` + `winner` describe the ending; the mapper translates them into the shared result
+  codes (mate → checkmated, resign → resigned, outoftime → timeout or timevsinsufficient,
+  timeout → abandoned, draw → draw, stalemate → stalemate). The raw payload keeps `status`.
+- `speed`: ultraBullet and bullet → bullet, blitz, rapid, classical, correspondence → daily.
+- PGN (via `pgnInJson`) carries `[%clk]` on every move; `opening` has ECO and name;
+  `players.<side>.analysis.accuracy` only for games Lichess has analysed.
+- Skipped as unsupported: variants, aborted or unfinished games, games against the
+  computer (`aiLevel`) or anonymous players.
+- Profile country: `profile.flag` (older profiles: `profile.country`), ISO 3166-1, or a
+  subdivision such as `GB-ENG` (mapped to Chess.com's `XE` region code), or Lichess's own
+  flags such as `_earth` (no country).
 
 ## 8. Planned evolution
 

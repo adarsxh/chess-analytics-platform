@@ -33,6 +33,7 @@ class TimeClass(StrEnum):
     BULLET = "bullet"
     BLITZ = "blitz"
     RAPID = "rapid"
+    CLASSICAL = "classical"  # Lichess only; Chess.com counts these games as rapid
     DAILY = "daily"
 
 

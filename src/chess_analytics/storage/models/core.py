@@ -22,6 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from chess_analytics.storage.schema import (
     CORE,
     PLATFORMS,
+    TIME_CLASSES,
     Base,
     IdMixin,
     TimestampsMixin,
@@ -83,7 +84,7 @@ class Game(IdMixin, TimestampsMixin, Base):
     __table_args__ = (
         UniqueConstraint("platform", "platform_game_id"),
         one_of("platform", PLATFORMS),
-        one_of("time_class", ("bullet", "blitz", "rapid", "daily")),
+        one_of("time_class", TIME_CLASSES),
         one_of("result", ("white_win", "black_win", "draw")),
         CheckConstraint("ply_count >= 0", name="ply_count_non_negative"),
         CheckConstraint("base_seconds >= 0", name="base_seconds_non_negative"),

@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from chess_analytics.domain.game import GameRejectedError, ParsedGame
 from chess_analytics.ingestion.chesscom import mapping as chesscom_mapping
+from chess_analytics.ingestion.lichess import mapping as lichess_mapping
 from chess_analytics.storage.repositories.core import CoreRepository
 
 # Version of the whole raw → core transformation (mapping + PGN parsing). Bump it when
@@ -29,6 +30,7 @@ PARSER_VERSION = 1
 # One mapper per platform; adding a platform means adding its mapper here.
 MAPPERS: Mapping[str, Callable[[Mapping[str, Any]], ParsedGame]] = {
     chesscom_mapping.PLATFORM: chesscom_mapping.to_parsed_game,
+    lichess_mapping.PLATFORM: lichess_mapping.to_parsed_game,
 }
 
 PROGRESS_EVERY = 500

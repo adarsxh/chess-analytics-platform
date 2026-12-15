@@ -254,8 +254,8 @@ def test_a_cancelled_job_does_not_block_new_work(session: Session) -> None:
     ("factory_kwargs", "constraint"),
     [
         ({"result": "white_wins"}, "ck_games_result"),
-        ({"time_class": "classical"}, "ck_games_time_class"),
-        ({"platform": "lichess"}, "ck_games_platform"),
+        ({"time_class": "hyperbullet"}, "ck_games_time_class"),
+        ({"platform": "chess24"}, "ck_games_platform"),
     ],
 )
 def test_fixed_value_sets_are_enforced(

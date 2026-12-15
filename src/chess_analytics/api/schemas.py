@@ -14,8 +14,8 @@ from chess_analytics.storage.models.ops import Job
 
 USERNAME_PATTERN = r"^[A-Za-z0-9_-]{1,50}$"  # Chess.com usernames
 
-Platform = Literal["chesscom"]
-TimeClass = Literal["bullet", "blitz", "rapid", "daily"]
+Platform = Literal["chesscom", "lichess"]
+TimeClass = Literal["bullet", "blitz", "rapid", "classical", "daily"]
 Outcome = Literal["win", "loss", "draw"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 

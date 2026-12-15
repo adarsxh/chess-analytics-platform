@@ -79,4 +79,5 @@ def one_of(column: str, values: Iterable[str]) -> CheckConstraint:
 
 
 # Allowed values shared across tables.
-PLATFORMS = ("chesscom",)
+PLATFORMS = ("chesscom", "lichess")
+TIME_CLASSES = ("bullet", "blitz", "rapid", "classical", "daily")

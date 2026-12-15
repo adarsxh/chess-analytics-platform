@@ -102,7 +102,7 @@ def test_repeated_sync_request_returns_the_same_job(client: TestClient) -> None:
 
 @pytest.mark.parametrize(
     "url",
-    ["/api/v1/players/bad%20name/sync", "/api/v1/players/x/sync?platform=lichess"],
+    ["/api/v1/players/bad%20name/sync", "/api/v1/players/x/sync?platform=chess24"],
 )
 def test_invalid_sync_requests_are_rejected(client: TestClient, url: str) -> None:
     assert client.post(url).status_code == 422
@@ -189,7 +189,7 @@ def test_games_can_be_filtered(client: TestClient, session_factory) -> None:
     assert total("time_class=rapid&outcome=win") == 1
 
 
-@pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1", "time_class=classical"])
+@pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1", "time_class=hyperbullet"])
 def test_invalid_list_parameters_are_rejected(
     client: TestClient, session_factory, query: str
 ) -> None:
@@ -375,7 +375,7 @@ def test_stats_date_filters(client: TestClient, session_factory) -> None:
 
 
 @pytest.mark.parametrize(
-    "query", ["since=2026-11-02&until=2026-11-01", "time_class=classical", "since=yesterday"]
+    "query", ["since=2026-11-02&until=2026-11-01", "time_class=hyperbullet", "since=yesterday"]
 )
 def test_invalid_stats_filters_are_422(client: TestClient, session_factory, query) -> None:
     add_game(session_factory, minutes_ago=1)
