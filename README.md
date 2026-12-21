@@ -32,7 +32,7 @@ talks to the backend only over HTTP.
 | V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), studying your own positions on a board, deeper openings (Phases 8–17) |
 | V3 | Lichess next to Chess.com: Lichess ingestion (Phase 18, done), a platform switch in the dashboard (Phase 19, done) |
 | V4 | Accounts: email + password sign-in and linked chess accounts (Phases 20–21, done), a combined Chess.com + Lichess view (Phase 22, done), daily automatic sync (Phase 23, done) |
-| V5 | Cloud deployment, managed DB, scalable workers, monitoring |
+| V5 | Staying signed in after a reload (Phase 24, done); then cloud deployment, managed DB, scalable workers, monitoring |
 | V6 | Airflow orchestration, data quality, Parquet/Delta analytics |
 
 **V2, still to come:**
@@ -182,8 +182,8 @@ Accuracy is this project's own (ADR-026), so it differs from Chess.com's.
 ## Dashboard
 
 A Streamlit app in `frontend/` (its own project and image; it reaches the backend only
-through the API, ADR-005 / ADR-027). **Sign in or create an account first** (a page reload
-signs out). *My accounts* links your Chess.com and Lichess accounts. Pick a platform (or *All*: every
+through the API, ADR-005 / ADR-027). **Sign in or create an account first**; you stay
+signed in across reloads and tabs for 30 days, until you sign out (ADR-042). *My accounts* links your Chess.com and Lichess accounts. Pick a platform (or *All*: every
 linked account together; ratings stay per platform), a
 player (your linked account by default) and optional time class / dates in the sidebar;
 they apply to every page. **Statistics** pages: *Overview* (headline numbers,

@@ -20,6 +20,8 @@ for _key in ("platform", "username", "time_class", "dates"):
     if _key in st.session_state:
         st.session_state[_key] = st.session_state[_key]
 
+session.restore()  # ADR-042: a reload stays signed in (cookie)
+session.sync_cookie()
 if not session.signed_in():  # ADR-039: nothing but the sign-in screen until signed in
     accounts.sign_in_screen()
     st.stop()

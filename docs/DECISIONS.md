@@ -1360,7 +1360,7 @@ linked accounts and a daily automatic sync (Phases 22–23).
 ### Consequences
 - (+) Works offline, in CI and in the e2e stack with no outside service.
 - (−) A page reload signs out (Streamlit keeps no cookie of ours); acceptable locally,
-  to revisit with deployment (V5).
+  to revisit with deployment (V5). *Resolved by ADR-042.*
 - (−) No password reset or email verification until email sending exists (V5); no
   sign-in rate limiting yet (V5, behind a public URL).
 
@@ -1425,3 +1425,34 @@ daily automatic sync.
 ### Consequences
 - (+) No new service; works with one worker or many; survives restarts.
 - (−) Per-day granularity only; a different schedule per user would need more state.
+
+## ADR-042: Staying signed in with a browser cookie
+
+- **Status:** Accepted · **Date:** 2026-12-22
+
+### Context
+The dashboard kept the session token only in Streamlit's session state (ADR-039), so
+every page reload or new tab signed the user out.
+
+### Decision
+- **The token also lives in a `chess_session` cookie** for the dashboard's site:
+  `Path=/`, `SameSite=Strict`, `Max-Age` 30 days (the API session's length), `Secure`
+  when served over https.
+- **Reading:** on a new browser session the dashboard reads the cookie
+  (`st.context.cookies`) and checks the token with `GET /api/v1/me`. The API stays the
+  judge: an expired or revoked token shows the sign-in screen and the cookie is deleted.
+- **Writing:** Streamlit cannot set cookies, so a tiny script (`st.html` with JavaScript)
+  sets it after sign-in and deletes it after sign-out, only when it changes.
+- **Sign out** revokes the session in the API and deletes the cookie; the tab remembers
+  it signed out, so the cookie its page was loaded with can't sign it back in.
+
+### Alternatives
+- **Token in the URL** (`?session=…`): ends up in history and in shared links.
+- **A "Remember me" box:** safer on shared computers; not needed for personal use yet.
+- **Streamlit's `st.login`:** OpenID Connect only (Google etc.), not our own accounts.
+
+### Consequences
+- (+) Reloads, new tabs and browser restarts stay signed in; no new dependency.
+- (−) Set by JavaScript, the cookie can't be `HttpOnly`, so a script injected into the
+  page could read it. The dashboard renders no user-written HTML; revisit with deployment
+  (a proxy can set an HttpOnly cookie).
