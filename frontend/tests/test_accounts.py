@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from dashboard import session
@@ -17,6 +18,7 @@ class FakeApi:
     def __init__(self) -> None:
         self.players = [{"player_id": 1, "platform": "lichess", "username": "me_on_lichess"}]
         self.calls: list[str] = []
+        self.revoked: set[str] = set()
 
     def login(self, email, password):
         self.calls.append(f"login:{email}")
@@ -34,6 +36,8 @@ class FakeApi:
         self.calls.append("logout")
 
     def me(self):
+        if st.session_state.get("token") in self.revoked:
+            raise Unauthorized("sign in first")
         return {"user_id": 1, "email": "me@example.test", "players": list(self.players)}
 
     def link_player(self, platform, username):
@@ -50,10 +54,22 @@ class FakeApi:
 
 
 @pytest.fixture
-def api(monkeypatch: pytest.MonkeyPatch) -> FakeApi:
+def cookies(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """The browser's cookies as the page sent them when it loaded."""
+    jar: dict[str, str] = {}
+    monkeypatch.setattr(session, "_browser_cookies", lambda: jar)
+    return jar
+
+
+@pytest.fixture
+def api(monkeypatch: pytest.MonkeyPatch, cookies: dict[str, str]) -> FakeApi:
     fake = FakeApi()
     monkeypatch.setattr(session, "client", lambda: fake)
     return fake
+
+
+def cookie_scripts(app: AppTest) -> list[str]:
+    return [e.proto.body for e in app.get("html") if "document.cookie" in e.proto.body]
 
 
 def sign_in_form(app: AppTest, email: str, password: str, *, create: bool = False) -> AppTest:
@@ -124,3 +140,49 @@ def test_link_and_remove_accounts(api: FakeApi) -> None:
     app.button(key="unlink:lichess:me_on_lichess").click().run()
     assert api.calls[-1] == "unlink:lichess:me_on_lichess"
     assert "**me_on_lichess** · Lichess" not in [m.value for m in app.markdown]
+
+
+# --------------------------------------------- staying signed in (ADR-042) ---
+
+
+def test_signing_in_saves_the_token_in_a_cookie(api: FakeApi) -> None:
+    app = sign_in_form(AppTest.from_file(APP, default_timeout=30).run(), "me@example.test",
+                       "right password")  # fmt: skip
+    [script] = cookie_scripts(app)
+    assert '"t0k3n"' in script and "Max-Age=2592000" in script and "SameSite=Strict" in script
+
+
+def test_a_reload_with_the_cookie_stays_signed_in(api: FakeApi, cookies) -> None:
+    cookies[session.COOKIE] = "t0k3n"
+    app = AppTest.from_file(APP, default_timeout=30).run()  # a fresh browser session
+    assert not app.exception
+    assert not app.tabs  # no sign-in screen
+    assert app.session_state["email"] == "me@example.test"
+    assert app.session_state["usernames"] == {"lichess": "me_on_lichess"}
+    assert not [c for c in api.calls if c.startswith("login")]
+
+
+def test_an_expired_cookie_shows_the_sign_in_screen_and_is_deleted(api: FakeApi, cookies) -> None:
+    cookies[session.COOKIE] = "old"
+    api.revoked.add("old")
+    app = AppTest.from_file(APP, default_timeout=30).run()
+    assert [t.label for t in app.tabs] == ["Sign in", "Create account"]
+    [script] = cookie_scripts(app)
+    assert "Max-Age=0" in script
+
+
+def test_signing_out_deletes_the_cookie_and_stays_signed_out(api: FakeApi, cookies) -> None:
+    cookies[session.COOKIE] = "t0k3n"  # what the page sent when it loaded
+    app = AppTest.from_file(APP, default_timeout=30).run()
+    next(b for b in app.sidebar.button if b.label == "Sign out").click().run()
+    assert "logout" in api.calls
+    assert [t.label for t in app.tabs] == ["Sign in", "Create account"]
+    assert "Max-Age=0" in cookie_scripts(app)[0]
+
+    app.run()  # the old cookie is still in this page's request: it must not sign back in
+    assert [t.label for t in app.tabs] == ["Sign in", "Create account"]
+
+
+def test_no_cookie_no_script(api: FakeApi) -> None:
+    app = AppTest.from_file(APP, default_timeout=30).run()
+    assert cookie_scripts(app) == []

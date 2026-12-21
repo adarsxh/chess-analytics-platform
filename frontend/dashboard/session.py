@@ -4,13 +4,15 @@ Streamlit re-runs the whole script on every interaction; `st.session_state` keep
 between runs, `st.cache_resource` keeps one API client, `st.cache_data` caches responses.
 """
 
+import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
 import streamlit as st
 
-from dashboard.api import DEFAULT_PLATFORM, ApiClient, filter_params
+from dashboard.api import DEFAULT_PLATFORM, ApiClient, ApiError, Unauthorized, filter_params
 
 CACHE_SECONDS = 60  # stats change only after a sync or an analysis
 # Platforms the sidebar offers, with their display names (ADR-038: separate accounts).
@@ -93,6 +95,7 @@ def signed_in() -> bool:
 
 def start(signed: dict[str, Any], me: dict[str, Any]) -> None:
     """Remember a sign-in; fill each platform's username with the first linked account."""
+    st.session_state.pop("signed_out", None)
     st.session_state["token"] = signed["token"]
     st.session_state["email"] = signed["email"]
     usernames: dict[str, str] = {}
@@ -104,9 +107,62 @@ def start(signed: dict[str, Any], me: dict[str, Any]) -> None:
 
 
 def end() -> None:
-    """Forget the sign-in and everything chosen with it."""
+    """Forget the sign-in and everything chosen with it, in this tab and (through the
+    cookie, see sync_cookie) in the browser."""
     for key in ("token", "email", "usernames", "username", "linked"):
         st.session_state.pop(key, None)
+    st.session_state["signed_out"] = True  # don't sign back in from the old cookie
+
+
+# ----------------------------------------------- staying signed in (ADR-042) ---
+# The session token also lives in a cookie, so a reload or a new tab stays signed in.
+# Streamlit can read the browser's cookies (st.context.cookies, as sent when the page
+# loaded) but not set them: a small script does that. The API stays the judge: an
+# expired or revoked token in the cookie just shows the sign-in screen.
+COOKIE = "chess_session"
+COOKIE_MAX_AGE = 30 * 24 * 3600  # as long as the API's session (CHESS_SESSION_DAYS)
+
+
+def _browser_cookies() -> Mapping[str, str]:
+    return st.context.cookies
+
+
+def restore() -> None:
+    """Sign back in with the cookie's token after a reload (once per browser session)."""
+    if signed_in() or st.session_state.get("signed_out"):
+        return
+    token = _browser_cookies().get(COOKIE)
+    if not token:
+        return
+    st.session_state["token"] = token
+    try:
+        me = client().me()
+    except Unauthorized:  # expired or signed out elsewhere: forget it
+        end()
+        return
+    except ApiError:  # API unreachable: sign in by hand (the screen shows the error)
+        st.session_state.pop("token", None)
+        return
+    start({"token": token, "email": me["email"]}, me)
+
+
+def sync_cookie() -> None:
+    """Make the browser's cookie match this session: set after signing in, deleted after
+    signing out. Writes only when that changes."""
+    token = st.session_state.get("token") or None
+    if st.session_state.get("cookie_written", "unknown") == token:
+        return
+    if token is None and not st.session_state.get("signed_out"):
+        return  # never signed in here: leave the cookie alone (restore() decides)
+    st.session_state["cookie_written"] = token
+    value, max_age = (token, COOKIE_MAX_AGE) if token else ("", 0)
+    st.html(
+        "<script>document.cookie = "
+        f"{json.dumps(COOKIE + '=')} + encodeURIComponent({json.dumps(value)}) + "
+        f"'; Path=/; Max-Age={max_age}; SameSite=Strict' + "
+        "(location.protocol === 'https:' ? '; Secure' : '');</script>",
+        unsafe_allow_javascript=True,
+    )
 
 
 def stats(username: str, view: str, params: tuple[tuple[str, str], ...]) -> Any:

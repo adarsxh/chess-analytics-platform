@@ -1,7 +1,7 @@
 """Signing in and the user's linked chess accounts (ADR-039).
 
-The sign-in lasts for this browser tab: Streamlit keeps it in session state, so a page
-reload signs out. The token never appears in a URL.
+Streamlit keeps the sign-in in session state; a cookie carries it over reloads and new
+tabs (ADR-042). The token never appears in a URL.
 """
 
 import contextlib
