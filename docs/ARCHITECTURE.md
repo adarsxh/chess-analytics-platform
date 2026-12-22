@@ -16,14 +16,20 @@ internal boundaries, deployed as a small number of processes:
 |----------|-------------------------------|--------------------------------------------|
 | API      | `chess_analytics.api`         | HTTP requests: validation, job submission, reads |
 | Worker   | `chess_analytics.worker`      | Long-running work: ingestion, parsing, engine analysis |
-| Frontend | `frontend/` (Streamlit)       | UI; talks to the API over HTTP only        |
+| Frontend | `frontend/` (Streamlit)       | UI; talks to the API over HTTP only (being replaced) |
+| Web app  | `web/` (Next.js)              | The new UI (ADR-043): its server calls the API with the session from an HttpOnly cookie |
 | Database | PostgreSQL                    | All persistent state, including the job queue |
 
 ## 2. Component diagram
 
 ```
   ┌──────────────────────┐
-  │  Frontend (Streamlit)│   HTTP only — never imports backend code
+  │  Browser             │   only ever talks to the web app
+  └──────────┬───────────┘
+  ┌──────────▼───────────┐
+  │  Web app (Next.js)   │   server side: session cookie → Bearer token
+  │  (Streamlit, until   │   HTTP only — never imports backend code
+  │   Phase 31)          │
   └──────────┬───────────┘
              │ REST / JSON
   ┌──────────▼───────────┐
