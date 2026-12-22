@@ -10,7 +10,7 @@ import { sessionToken } from "@/lib/session";
  * Data access for pages (the Next.js "Data Access Layer"): every read goes through here,
  * carries the session, and sends the user to sign in when there is none or it expired.
  */
-async function signedInFetch<T>(
+export async function signedInFetch<T>(
   path: string,
   query?: Record<string, string | number | undefined | null>,
 ): Promise<T> {

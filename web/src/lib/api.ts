@@ -1,12 +1,12 @@
 import "server-only";
 
-import type { components } from "@/lib/api-schema";
+import type { Schemas } from "@/lib/api-schema-types";
 
 /**
  * The FastAPI backend, called only from the Next.js server (ADR-043): the browser never
  * sees the API's address or the session token.
  */
-export type Schemas = components["schemas"];
+export type { Schemas };
 
 const API_URL = process.env.CHESS_API_URL ?? "http://localhost:8000";
 

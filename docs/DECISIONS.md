@@ -1484,6 +1484,9 @@ https://claude.ai/artifact/15npmmos7Y6fMkXHQfBzJa). Streamlit can be restyled on
 - **Next.js 16 defaults kept:** Cache Components and partial prerendering: the page frame
   is static and instant; per-user parts stream in behind loading skeletons.
 - **Dark theme first,** one blue accent, orange for errors (mockup colours as CSS variables).
+- **Filters in the URL** (`?platform=&time_class=&range=`), read on the server, so every
+  view can be reloaded and shared. "All" uses `/me/stats` (ADR-040); one platform uses that
+  platform's linked account.
 - **Tests:** Vitest for server code (API client, proxy); the e2e stack checks the web app
   sends visitors to sign in. CI has a `web` job: types up to date, lint, typecheck, tests,
   build; the `docker` job builds the image and runs it in the e2e stack.

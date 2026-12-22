@@ -32,7 +32,7 @@ analysis). PostgreSQL is used for storage. The frontend is moving from Streamlit
 | V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), studying your own positions on a board, deeper openings (Phases 8–17) |
 | V3 | Lichess next to Chess.com: Lichess ingestion (Phase 18, done), a platform switch in the dashboard (Phase 19, done) |
 | V4 | Accounts: email + password sign-in and linked chess accounts (Phases 20–21, done), a combined Chess.com + Lichess view (Phase 22, done), daily automatic sync (Phase 23, done) |
-| V5 | Staying signed in after a reload (Phase 24, done); a new Next.js web app replacing the Streamlit dashboard (Phases 25–31: scaffold and sign-in done); then cloud deployment, managed DB, scalable workers, monitoring |
+| V5 | Staying signed in after a reload (Phase 24, done); a new Next.js web app replacing the Streamlit dashboard (Phases 25–31: scaffold, sign-in and Overview done); then cloud deployment, managed DB, scalable workers, monitoring |
 | V6 | Airflow orchestration, data quality, Parquet/Delta analytics |
 
 **V2, still to come:**
@@ -185,7 +185,12 @@ A Next.js app in `web/` (ADR-043), replacing the dashboard below page by page. R
 stack (`docker compose up -d`) and open http://localhost:3000, or develop it with
 `cd web && npm install && npm run dev`. The browser talks only to the web app; its server
 calls the API with your session, kept in an HttpOnly cookie. Done so far: sign in, create
-an account, sign out, and the app frame (sidebar, Overview placeholder). See `web/README.md`.
+an account, sign out, the app frame, and the **Overview**: key numbers (rating with trend,
+score, accuracy, blunders), rating history per platform and time control, *What stands out*
+(the dashboard's findings, same thresholds), blunders by think time and most played
+openings. A top bar picks the platform (All, Chess.com, Lichess), time control and period;
+they live in the URL, so a view can be bookmarked; *Sync now* syncs the linked accounts.
+See `web/README.md`.
 
 ## Dashboard
 
