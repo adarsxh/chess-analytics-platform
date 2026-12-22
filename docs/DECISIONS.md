@@ -1503,3 +1503,31 @@ https://claude.ai/artifact/15npmmos7Y6fMkXHQfBzJa). Streamlit can be restyled on
 - (−) A second language (TypeScript) and toolchain (npm) in the repository; two frontends
   side by side until Phase 31.
 - The `web` CI job is not yet a required status check (the ruleset is applied by hand).
+
+## ADR-044: The web app's chessboard: react-chessboard and chess.js
+
+- **Status:** Accepted · **Date:** 2026-12-23
+
+### Context
+The opening explorer (Phase 27) and the game and study board (Phase 30) need a board in
+the browser. The API already sends positions (FEN) and moves; the board draws them, and
+should let the user play a move to go deeper.
+
+### Decision
+- **react-chessboard** (MIT) draws the board: drag and drop, arrows, square highlights,
+  orientation. One wrapper, `components/chess-board.tsx`, sets the theme's colours, so
+  every board in the app looks the same.
+- **chess.js** (BSD-2) checks a dragged move is legal and gives the position after it,
+  so the board moves at once while the server loads the next step (`useOptimistic`).
+- The explorer's line is in the URL (`?color=&line=e2e4,e7e5`): reload, share and the
+  browser's Back all work. A line the API rejects (422) starts over at the start position.
+
+### Alternatives
+- **Our own SVG board** (no dependency, as the Streamlit dashboard does): no dragging;
+  arrows and highlights would be ours to build in Phase 30.
+- **chessground** (Lichess's board): polished, but GPL-3: distributing the app would
+  require releasing it under GPL-3.
+
+### Consequences
+- (+) Dragging, arrows and highlights now; Phase 30 reuses the same board.
+- (−) Two dependencies (about 60 KB) to keep up to date.

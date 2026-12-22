@@ -23,6 +23,12 @@ describe("filters", () => {
     );
   });
 
+  it("keeps a page's own parameters and drops filters set back to the default", () => {
+    expect(filtersQuery({ platform: "all", timeClass: "rapid", range: "all" }, "platform=lichess&line=e2e4")).toBe(
+      "?line=e2e4&time_class=rapid",
+    );
+  });
+
   it("turns a period into the API's `since`", () => {
     const today = new Date("2026-12-22T10:00:00Z");
     expect(apiFilters({ platform: "all", timeClass: "all", range: "30d" }, today)).toEqual({

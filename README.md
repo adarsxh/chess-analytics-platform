@@ -32,7 +32,7 @@ analysis). PostgreSQL is used for storage. The frontend is moving from Streamlit
 | V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), studying your own positions on a board, deeper openings (Phases 8–17) |
 | V3 | Lichess next to Chess.com: Lichess ingestion (Phase 18, done), a platform switch in the dashboard (Phase 19, done) |
 | V4 | Accounts: email + password sign-in and linked chess accounts (Phases 20–21, done), a combined Chess.com + Lichess view (Phase 22, done), daily automatic sync (Phase 23, done) |
-| V5 | Staying signed in after a reload (Phase 24, done); a new Next.js web app replacing the Streamlit dashboard (Phases 25–31: scaffold, sign-in and Overview done); then cloud deployment, managed DB, scalable workers, monitoring |
+| V5 | Staying signed in after a reload (Phase 24, done); a new Next.js web app replacing the Streamlit dashboard (Phases 25–31: scaffold, sign-in, Overview and Openings done); then cloud deployment, managed DB, scalable workers, monitoring |
 | V6 | Airflow orchestration, data quality, Parquet/Delta analytics |
 
 **V2, still to come:**
@@ -190,7 +190,10 @@ score, accuracy, blunders), rating history per platform and time control, *What 
 (the dashboard's findings, same thresholds), blunders by think time and most played
 openings. A top bar picks the platform (All, Chess.com, Lichess), time control and period;
 they live in the URL, so a view can be bookmarked; *Sync now* syncs the linked accounts.
-See `web/README.md`.
+**Openings**: best and weakest opening per colour (10+ games), the opening explorer on a
+real board (pick a move in the table or drag it; ← goes back; the line is in the URL, so
+the browser's Back works too), and results per opening family or full name for White and
+Black. See `web/README.md`.
 
 ## Dashboard
 

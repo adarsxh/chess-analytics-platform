@@ -9,7 +9,7 @@ export const NAV: { section: string; items: NavItem[] }[] = [
     section: "Analysis",
     items: [
       { href: "/", label: "Overview", icon: BarChart3, ready: true },
-      { href: "/openings", label: "Openings", icon: Grid2x2, ready: false },
+      { href: "/openings", label: "Openings", icon: Grid2x2, ready: true },
       { href: "/accuracy", label: "Accuracy", icon: Crosshair, ready: false },
       { href: "/time", label: "Time", icon: Clock, ready: false },
       { href: "/opponents", label: "Opponents", icon: Users, ready: false },
