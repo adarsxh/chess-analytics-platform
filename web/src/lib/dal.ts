@@ -3,7 +3,7 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-import { apiFetch, type Schemas, Unauthorized } from "@/lib/api";
+import { ApiError, apiFetch, type Schemas, Unauthorized } from "@/lib/api";
 import { sessionToken } from "@/lib/session";
 
 /**
@@ -27,3 +27,21 @@ export async function signedInFetch<T>(
 
 /** The signed-in user and their linked chess accounts; once per render. */
 export const currentUser = cache(() => signedInFetch<Schemas["MeResponse"]>("/api/v1/me"));
+
+/** null for a 404 (missing game, no analysis); other errors and redirects pass through. */
+async function orNull<T>(read: Promise<T>): Promise<T | null> {
+  try {
+    return await read;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** One game with its moves; once per render however many panels ask. */
+export const getGame = cache((gameId: number) => orNull(signedInFetch<Schemas["GameDetail"]>(`/api/v1/games/${gameId}`)));
+
+/** The game's engine analysis, or null if it has none. */
+export const getAnalysis = cache((gameId: number) =>
+  orNull(signedInFetch<Schemas["GameAnalysisResponse"]>(`/api/v1/games/${gameId}/analysis`)),
+);

@@ -1563,3 +1563,32 @@ board of Phase 30.
 ### Consequences
 - (+) From a finding to the position in two clicks, all in the new app.
 - (−) The panel reads the whole game for one move; fine at this size.
+
+## ADR-046: A game list in the statistics API
+
+- **Status:** Accepted · **Date:** 2026-12-23
+
+### Context
+The web app's All games page lists games with the same filters as every other page.
+`/players/{username}/games` lists one account only, has no period filter, and returns the
+platform's accuracy, not ours (the Streamlit page fetched ours with a second call).
+
+### Decision
+- **`GET .../stats/games`** in both statistics scopes (ADR-040): `/me/stats/games` (every
+  linked account) and `/players/{username}/stats/games?platform=`. Same filters as the
+  other statistics (`time_class`, `since`, `until`), plus `outcome`, `limit` (≤ 100) and
+  `offset`.
+- Each row: the game from the player's side, the opponent, `analysed`, our `accuracy`
+  and the player's `great`, `inaccuracies`, `mistakes`, `blunders`.
+- **The page is cut first,** then only its games' moves are read for accuracy: the SQL
+  for accuracy and label counts per game (`_PER_GAME_QUALITY`) is shared with
+  `/stats/accuracy`, so both always agree.
+- `/players/{username}/games` stays as it is for existing clients.
+
+### Alternatives
+- **Web only:** pick a platform on this page, the period filter ignored, two calls.
+- **Extend `/players/{username}/games`:** no combined list; filters different from the stats.
+
+### Consequences
+- (+) The page works with every filter; one call per page of 50.
+- (−) Two game listings in the API (the old one for compatibility).

@@ -24,10 +24,12 @@ from chess_analytics.api.schemas import (
     AccuracyStats,
     Countries,
     Explorer,
+    GameList,
     MonthlyQuality,
     MoveLabel,
     MoveList,
     OpeningStats,
+    Outcome,
     OverviewStats,
     RatingPoint,
     TimeClass,
@@ -105,6 +107,21 @@ def build_router(prefix: str, scope: Callable[..., list[int]], tag: str) -> APIR
     ) -> list[OpeningStats]:
         rows = PlayerAnalytics(session).openings(players, filters, group_by=group_by, limit=limit)
         return [OpeningStats(**row) for row in rows]
+
+    @router.get("/games", response_model=GameList, summary="The games, newest first, by page")
+    def games(
+        players: Players,
+        session: SessionDep,
+        filters: FiltersDep,
+        outcome: Outcome | None = None,
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ) -> GameList:
+        """With our accuracy and the player's label counts for analysed games (ADR-046)."""
+        result = PlayerAnalytics(session).games(
+            players, filters, outcome=outcome, limit=limit, offset=offset
+        )
+        return GameList(**result)
 
     @router.get(
         "/accuracy",

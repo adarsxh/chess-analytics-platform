@@ -118,6 +118,44 @@ labelled AS MATERIALIZED (
 )
 """
 
+_ACCURACY_PARAMS = {
+    "acc_scale": ACCURACY_SCALE,
+    "acc_decay": ACCURACY_DECAY,
+    "acc_offset": ACCURACY_OFFSET,
+    "harmonic_floor": HARMONIC_FLOOR,
+}
+
+# Per game (after _CHOSEN_ANALYSES): the player's accuracy and label counts, in CTE
+# `per_game`. Needs _ACCURACY_PARAMS. Shared by the accuracy stats and the game list.
+_PER_GAME_QUALITY = """player_moves AS MATERIALIZED (  -- computed once, see _CHOSEN_ANALYSES
+    -- The player's own moves: odd plies are made by the side to move in the start position.
+    SELECT l.game_id, mc.label,
+           greatest(0, least(100, :acc_scale * exp(-:acc_decay * mc.eval_loss) + :acc_offset))
+               AS accuracy
+    FROM labelled AS l
+    JOIN player_games AS m ON m.game_id = l.game_id
+    JOIN analysis.move_classifications AS mc
+      ON mc.game_analysis_id = l.analysis_id AND mc.classifier_version = l.classifier_version
+    WHERE ((mc.ply % 2 = 1) = (split_part(m.initial_fen, ' ', 2) = 'w')) = (m.color = 'white')
+),
+-- Totals per game first (one pass over the moves), then one row per game to join.
+per_game AS (
+    SELECT game_id,
+           -- (mean + harmonic mean) / 2 of move accuracies, forced moves excluded
+           -- (accuracy.py)
+           round(((avg(accuracy) FILTER (WHERE label <> 'forced')
+                   + count(*) FILTER (WHERE label <> 'forced')
+                     / sum(1 / greatest(accuracy, :harmonic_floor))
+                           FILTER (WHERE label <> 'forced')) / 2)::numeric, 1) AS accuracy,
+           count(*) AS moves,
+           count(*) FILTER (WHERE label = 'great') AS great,
+           count(*) FILTER (WHERE label = 'inaccuracy') AS inaccuracies,
+           count(*) FILTER (WHERE label = 'mistake') AS mistakes,
+           count(*) FILTER (WHERE label = 'blunder') AS blunders
+    FROM player_moves
+    GROUP BY game_id
+)"""
+
 # Per label, the number of moves in a group of move_facts rows (see MOVE_KINDS).
 _LABEL_COUNTS = """count(*) FILTER (WHERE label = 'great') AS great,
        count(*) FILTER (WHERE label = 'best') AS best,
@@ -266,33 +304,7 @@ LIMIT :limit
             text(f"""
 WITH {cte},
 {_CHOSEN_ANALYSES},
-player_moves AS MATERIALIZED (  -- computed once, see _CHOSEN_ANALYSES
-    -- The player's own moves: odd plies are made by the side to move in the start position.
-    SELECT l.game_id, mc.label,
-           greatest(0, least(100, :acc_scale * exp(-:acc_decay * mc.eval_loss) + :acc_offset))
-               AS accuracy
-    FROM labelled AS l
-    JOIN player_games AS m ON m.game_id = l.game_id
-    JOIN analysis.move_classifications AS mc
-      ON mc.game_analysis_id = l.analysis_id AND mc.classifier_version = l.classifier_version
-    WHERE ((mc.ply % 2 = 1) = (split_part(m.initial_fen, ' ', 2) = 'w')) = (m.color = 'white')
-),
--- Totals per game first (one pass over the moves), then one row per game to join.
-per_game AS (
-    SELECT game_id,
-           -- (mean + harmonic mean) / 2 of move accuracies, forced moves excluded
-           -- (accuracy.py)
-           round(((avg(accuracy) FILTER (WHERE label <> 'forced')
-                   + count(*) FILTER (WHERE label <> 'forced')
-                     / sum(1 / greatest(accuracy, :harmonic_floor))
-                           FILTER (WHERE label <> 'forced')) / 2)::numeric, 1) AS accuracy,
-           count(*) AS moves,
-           count(*) FILTER (WHERE label = 'inaccuracy') AS inaccuracies,
-           count(*) FILTER (WHERE label = 'mistake') AS mistakes,
-           count(*) FILTER (WHERE label = 'blunder') AS blunders
-    FROM player_moves
-    GROUP BY game_id
-)
+{_PER_GAME_QUALITY}
 SELECT m.game_id, m.end_time, m.time_class, m.color, m.outcome, m.source_accuracy,
        pg.accuracy, coalesce(pg.moves, 0) AS moves,
        coalesce(pg.inaccuracies, 0) AS inaccuracies, coalesce(pg.mistakes, 0) AS mistakes,
@@ -302,13 +314,7 @@ JOIN labelled AS l ON l.game_id = m.game_id
 LEFT JOIN per_game AS pg ON pg.game_id = m.game_id
 ORDER BY m.end_time DESC, m.game_id DESC
 """),
-            params
-            | {
-                "acc_scale": ACCURACY_SCALE,
-                "acc_decay": ACCURACY_DECAY,
-                "acc_offset": ACCURACY_OFFSET,
-                "harmonic_floor": HARMONIC_FLOOR,
-            },  # fmt: skip
+            params | _ACCURACY_PARAMS,
         ).mappings()
         games = [dict(row) for row in rows]
         total = self._session.execute(
@@ -316,6 +322,55 @@ ORDER BY m.end_time DESC, m.game_id DESC
         ).scalar_one()
         return {"coverage": _coverage(len(games), total), "summary": _summary(games),
                 "games": games}  # fmt: skip
+
+    def games(
+        self,
+        player_id: Players,
+        filters: Filters = ALL_GAMES,
+        *,
+        outcome: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """One page of the games, newest first, from the player's side: the opponent, our
+        accuracy and the player's label counts when analysed. The page is cut first, so
+        only its games' moves are read."""
+        cte, params = self._player_games(player_id, filters)
+        cte = cte.replace("player_games AS (", "filtered AS (", 1)
+        chosen = "WHERE outcome = :outcome" if outcome is not None else ""
+        params |= {"outcome": outcome, "limit": limit, "offset": offset}
+        rows = self._session.execute(
+            text(f"""
+WITH {cte},
+player_games AS (  -- the page: what _CHOSEN_ANALYSES and _PER_GAME_QUALITY read
+    SELECT * FROM filtered {chosen}
+    ORDER BY end_time DESC, game_id DESC
+    LIMIT :limit OFFSET :offset
+),
+{_CHOSEN_ANALYSES},
+{_PER_GAME_QUALITY}
+SELECT m.game_id, m.platform, g.platform_game_id, g.url, m.end_time, m.time_class,
+       g.time_control, m.rated, m.ply_count, g.source_eco AS eco,
+       g.source_opening_name AS opening_name, m.color, m.outcome, m.result_code,
+       m.rating_after, m.source_accuracy, op.username AS opponent_username,
+       opp.rating_after AS opponent_rating_after,
+       l.game_id IS NOT NULL AS analysed, pg.accuracy,
+       pg.great, pg.inaccuracies, pg.mistakes, pg.blunders
+FROM player_games AS m
+JOIN core.games AS g ON g.id = m.game_id
+JOIN core.game_players AS opp ON opp.game_id = m.game_id AND opp.color <> m.color
+JOIN core.players AS op ON op.id = opp.player_id
+LEFT JOIN labelled AS l ON l.game_id = m.game_id
+LEFT JOIN per_game AS pg ON pg.game_id = m.game_id
+ORDER BY m.end_time DESC, m.game_id DESC
+"""),
+            params | _ACCURACY_PARAMS,
+        ).mappings()
+        total = self._session.execute(
+            text(f"WITH {cte} SELECT count(*) FROM filtered {chosen}"), params
+        ).scalar_one()
+        return {"games": [dict(row) for row in rows], "total": total, "limit": limit,
+                "offset": offset}  # fmt: skip
 
     def accuracy_by_month(
         self, player_id: Players, filters: Filters = ALL_GAMES
@@ -427,11 +482,7 @@ move_facts AS (
         ) AS w
     ) AS m
 )"""
-        return sql, params | {
-            "acc_scale": ACCURACY_SCALE,
-            "acc_decay": ACCURACY_DECAY,
-            "acc_offset": ACCURACY_OFFSET,
-            "harmonic_floor": HARMONIC_FLOOR,
+        return sql, params | _ACCURACY_PARAMS | {
             "endgame_pieces": weak.ENDGAME_MAX_PIECES,
             "opening_moves": weak.OPENING_MOVES,
             "winning_from": weak.WINNING_FROM,

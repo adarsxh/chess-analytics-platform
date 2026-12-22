@@ -98,3 +98,16 @@ export async function analysis(platform: "chesscom" | "lichess", action: "read" 
     return { ok: false, message: error instanceof ApiError ? error.message : "The server is not reachable." };
   }
 }
+
+/** Queue an engine analysis of one game (ahead of background work, ADR-028). */
+export async function analyseGame(gameId: number): Promise<{ ok: boolean; message: string }> {
+  if (!Number.isSafeInteger(gameId) || gameId < 1) return { ok: false, message: "Unknown game." };
+  const token = await sessionToken();
+  if (!token) return { ok: false, message: "Sign in again." };
+  try {
+    await apiFetch(`/api/v1/games/${gameId}/analysis`, { method: "POST", token });
+    return { ok: true, message: "Analysis queued: about a minute. Reopen the game to see it." };
+  } catch (error) {
+    return { ok: false, message: error instanceof ApiError ? error.message : "The server is not reachable." };
+  }
+}

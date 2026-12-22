@@ -15,6 +15,8 @@ export type StatsViews = {
   explorer: Schemas["Explorer"];
   "accuracy-by-month": Schemas["MonthlyQuality"][];
   moves: Schemas["MoveList"];
+  games: Schemas["GameList"];
+  countries: Schemas["Countries"];
 };
 
 /** Whose games a page shows: every linked account, or the one on the chosen platform. */

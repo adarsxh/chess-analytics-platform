@@ -273,6 +273,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/players/{username}/stats/games": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The games, newest first, by page
+         * @description With our accuracy and the player's label counts for analysed games (ADR-046).
+         */
+        get: operations["games_api_v1_players__username__stats_games_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/players/{username}/stats/accuracy": {
         parameters: {
             query?: never;
@@ -458,6 +478,26 @@ export interface paths {
         };
         /** Most played openings per colour */
         get: operations["openings_api_v1_me_stats_openings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/stats/games": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The games, newest first, by page
+         * @description With our accuracy and the player's label counts for analysed games (ADR-046).
+         */
+        get: operations["games_api_v1_me_stats_games_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1168,6 +1208,23 @@ export interface components {
             /** Moves */
             moves: components["schemas"]["Move"][];
         };
+        /** GameList */
+        GameList: {
+            /**
+             * Games
+             * @description Newest first
+             */
+            games: components["schemas"]["ListedGame"][];
+            /**
+             * Total
+             * @description Games matching the filters
+             */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
         /** GamePage */
         GamePage: {
             /** Items */
@@ -1352,6 +1409,84 @@ export interface components {
             platform: "chesscom" | "lichess";
             /** Username */
             username: string;
+        };
+        /**
+         * ListedGame
+         * @description One game in a list, from the player's side (ADR-046).
+         */
+        ListedGame: {
+            /** Game Id */
+            game_id: number;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "chesscom" | "lichess";
+            /** Platform Game Id */
+            platform_game_id: string;
+            /** Url */
+            url: string;
+            /**
+             * End Time
+             * Format: date-time
+             */
+            end_time: string;
+            /**
+             * Time Class
+             * @enum {string}
+             */
+            time_class: "bullet" | "blitz" | "rapid" | "classical" | "daily";
+            /** Time Control */
+            time_control: string;
+            /** Rated */
+            rated: boolean;
+            /** Ply Count */
+            ply_count: number;
+            /** Eco */
+            eco: string | null;
+            /** Opening Name */
+            opening_name: string | null;
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "white" | "black";
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "win" | "loss" | "draw";
+            /** Result Code */
+            result_code: string;
+            /** Rating After */
+            rating_after: number | null;
+            /**
+             * Source Accuracy
+             * @description The platform's, when it gives one
+             */
+            source_accuracy: string | null;
+            /** Opponent Username */
+            opponent_username: string;
+            /** Opponent Rating After */
+            opponent_rating_after: number | null;
+            /**
+             * Analysed
+             * @description Has a usable analysis; the fields below need one
+             */
+            analysed: boolean;
+            /**
+             * Accuracy
+             * @description Ours (ADR-026)
+             */
+            accuracy: string | null;
+            /** Great */
+            great: number | null;
+            /** Inaccuracies */
+            inaccuracies: number | null;
+            /** Mistakes */
+            mistakes: number | null;
+            /** Blunders */
+            blunders: number | null;
         };
         /** ListedMove */
         ListedMove: {
@@ -2465,6 +2600,48 @@ export interface operations {
             };
         };
     };
+    games_api_v1_players__username__stats_games_get: {
+        parameters: {
+            query?: {
+                outcome?: ("win" | "loss" | "draw") | null;
+                limit?: number;
+                offset?: number;
+                platform?: "chesscom" | "lichess";
+                time_class?: ("bullet" | "blitz" | "rapid" | "classical" | "daily") | null;
+                /** @description First day included (UTC) */
+                since?: string | null;
+                /** @description Last day included (UTC) */
+                until?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Case-insensitive */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     accuracy_api_v1_players__username__stats_accuracy_get: {
         parameters: {
             query?: {
@@ -2844,6 +3021,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpeningStats"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    games_api_v1_me_stats_games_get: {
+        parameters: {
+            query?: {
+                outcome?: ("win" | "loss" | "draw") | null;
+                limit?: number;
+                offset?: number;
+                time_class?: ("bullet" | "blitz" | "rapid" | "classical" | "daily") | null;
+                /** @description First day included (UTC) */
+                since?: string | null;
+                /** @description Last day included (UTC) */
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameList"];
                 };
             };
             /** @description Validation Error */

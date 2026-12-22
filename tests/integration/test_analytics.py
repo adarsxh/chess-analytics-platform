@@ -326,3 +326,39 @@ def test_accuracy_by_month_groups_games_by_utc_month(session_factory, stats) -> 
 def test_accuracy_by_month_without_games(session_factory, stats) -> None:
     play(session_factory)
     assert stats.accuracy_by_month(me_id(session_factory), Filters(time_class="bullet")) == []
+
+
+# ------------------------------------------------------------ game list (ADR-046) ---
+
+
+def test_game_list_pages_newest_first_with_our_accuracy(session_factory, stats) -> None:
+    older = play(session_factory, opponent="Alice", when=datetime(2026, 10, 1, tzinfo=UTC))
+    newer = play(session_factory, white=False, outcome=Outcome.LOSS, opponent="Bob",
+                 when=datetime(2026, 10, 2, tzinfo=UTC))  # fmt: skip
+    analyse(session_factory, newer,
+            [("best", "0"), ("blunder", "45.5"), ("great", "0"), ("mistake", "25")])  # fmt: skip
+
+    first = stats.games(me_id(session_factory), limit=1)
+    assert (first["total"], first["limit"], first["offset"]) == (2, 1, 0)
+    [game] = first["games"]
+    assert (game["game_id"], game["color"], game["outcome"]) == (newer, "black", "loss")
+    assert (game["opponent_username"], game["opponent_rating_after"]) == ("Bob", 1400)
+    assert game["analysed"] is True
+    # Black's moves are plies 2 and 4: one blunder and one mistake, not White's Great.
+    assert (game["great"], game["mistakes"], game["blunders"]) == (0, 1, 1)
+    assert game["accuracy"] == round(Decimal(game_accuracy([45.5, 25])), 1)
+
+    [second] = stats.games(me_id(session_factory), limit=1, offset=1)["games"]
+    assert second["game_id"] == older
+    assert (second["analysed"], second["accuracy"], second["blunders"]) == (False, None, None)
+
+
+def test_game_list_filters_by_outcome_and_period(session_factory, stats) -> None:
+    play(session_factory, outcome=Outcome.WIN, when=datetime(2026, 9, 1, tzinfo=UTC))
+    loss = play(session_factory, outcome=Outcome.LOSS, when=datetime(2026, 10, 5, tzinfo=UTC))
+    play(session_factory, outcome=Outcome.LOSS, when=datetime(2026, 8, 1, tzinfo=UTC))
+
+    result = stats.games(me_id(session_factory), Filters(since=date(2026, 10, 1)), outcome="loss")
+    assert result["total"] == 1
+    assert [g["game_id"] for g in result["games"]] == [loss]
+    assert stats.games(me_id(session_factory), outcome="win")["total"] == 1

@@ -285,6 +285,42 @@ class GameQuality(BaseModel):
     blunders: int
 
 
+class ListedGame(BaseModel):
+    """One game in a list, from the player's side (ADR-046)."""
+
+    game_id: int
+    platform: Platform
+    platform_game_id: str
+    url: str
+    end_time: datetime
+    time_class: TimeClass
+    time_control: str
+    rated: bool
+    ply_count: int
+    eco: str | None
+    opening_name: str | None
+    color: Literal["white", "black"]
+    outcome: Outcome
+    result_code: str
+    rating_after: int | None
+    source_accuracy: Decimal | None = Field(description="The platform's, when it gives one")
+    opponent_username: str
+    opponent_rating_after: int | None
+    analysed: bool = Field(description="Has a usable analysis; the fields below need one")
+    accuracy: Decimal | None = Field(description="Ours (ADR-026)")
+    great: int | None
+    inaccuracies: int | None
+    mistakes: int | None
+    blunders: int | None
+
+
+class GameList(BaseModel):
+    games: list[ListedGame] = Field(description="Newest first")
+    total: int = Field(description="Games matching the filters")
+    limit: int
+    offset: int
+
+
 class MonthlyQuality(Coverage, QualitySummary):
     month: date = Field(description="First day of the calendar month (UTC)")
 

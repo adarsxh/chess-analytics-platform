@@ -6,8 +6,8 @@ import { ChessBoard } from "@/components/chess-board";
 import { ExplainMove } from "@/components/moves/explain-move";
 import { MoveSheet } from "@/components/moves/move-sheet";
 import { Button } from "@/components/ui/button";
-import { ApiError, type Schemas } from "@/lib/api";
-import { currentUser, signedInFetch } from "@/lib/dal";
+import type { Schemas } from "@/lib/api";
+import { currentUser, getAnalysis, getGame } from "@/lib/dal";
 import { dayMonthYear, percent } from "@/lib/format";
 import { clock, LABEL_BY_ID, type MoveLabel, type MoveRef, seconds } from "@/lib/moves";
 import { squares } from "@/lib/openings";
@@ -26,15 +26,17 @@ export async function MovePanel({
   closeHref,
   previousHref,
   nextHref,
+  steps = ["Newer", "Older"],
 }: {
   move: MoveRef;
   closeHref: string;
   previousHref: string | null;
   nextHref: string | null;
+  steps?: [string, string]; // what Previous / Next mean in the list being stepped through
 }) {
   const [game, analysis, me] = await Promise.all([
-    signedInFetch<Schemas["GameDetail"]>(`/api/v1/games/${move.gameId}`).catch(notFound),
-    signedInFetch<Schemas["GameAnalysisResponse"]>(`/api/v1/games/${move.gameId}/analysis`).catch(notFound),
+    getGame(move.gameId),
+    getAnalysis(move.gameId),
     currentUser(),
   ]);
   const studied = game && studyMove(game, analysis, move.ply);
@@ -83,11 +85,11 @@ export async function MovePanel({
 
       <div className="flex items-center justify-between gap-2 border-t pt-4">
         <div className="flex gap-2">
-          <StepLink href={previousHref} label="Newer move">
-            <ChevronLeft aria-hidden="true" /> Newer
+          <StepLink href={previousHref} label={`${steps[0]} move`}>
+            <ChevronLeft aria-hidden="true" /> {steps[0]}
           </StepLink>
-          <StepLink href={nextHref} label="Older move">
-            Older <ChevronRight aria-hidden="true" />
+          <StepLink href={nextHref} label={`${steps[1]} move`}>
+            {steps[1]} <ChevronRight aria-hidden="true" />
           </StepLink>
         </div>
         <a
@@ -101,11 +103,6 @@ export async function MovePanel({
       </div>
     </MoveSheet>
   );
-}
-
-function notFound(error: unknown): null {
-  if (error instanceof ApiError && error.status === 404) return null;
-  throw error;
 }
 
 function arrow(uci: string, color: string) {
