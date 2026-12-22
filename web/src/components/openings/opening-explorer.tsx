@@ -12,7 +12,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Schemas } from "@/lib/api-schema-types";
 import { count, percent } from "@/lib/format";
-import { type Color, explorerParams, MIN_GAMES, moveLabel, squares, withParams } from "@/lib/openings";
+import { type Color, explorerParams, MIN_GAMES, moveLabel, squares } from "@/lib/openings";
+import { withParams } from "@/lib/url";
 import { cn } from "@/lib/utils";
 
 const ARROW = { good: "rgba(91, 157, 255, 0.85)", bad: "rgba(240, 138, 60, 0.85)", few: "rgba(150, 160, 175, 0.7)" };

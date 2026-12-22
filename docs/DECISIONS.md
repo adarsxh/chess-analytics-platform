@@ -1531,3 +1531,35 @@ should let the user play a move to go deeper.
 ### Consequences
 - (+) Dragging, arrows and highlights now; Phase 30 reuses the same board.
 - (−) Two dependencies (about 60 KB) to keep up to date.
+
+## ADR-045: Studying your moves from the charts in the web app
+
+- **Status:** Accepted · **Date:** 2026-12-23
+
+### Context
+The Accuracy and Time pages show your moves split by label per bucket (game phase,
+position, clock, think time). The Streamlit dashboard lists a clicked segment's moves and
+opens one on its game page (ADR-035). The web app needs the same, before the full study
+board of Phase 30.
+
+### Decision
+- **Segment and move in the URL:** `?segment=think_time:30s_plus:blunder&move=8672:37`.
+  Reload, Back and links work: the Overview's findings link to their segment.
+- **Bars drawn on the server**, each segment a link (no chart library, no client code).
+- **A side panel** (shadcn Sheet) for one move: the board at the position before it, your
+  move (orange arrow) and the engine's best (blue), win % lost, evaluation before and
+  after from your side, think time and clock; *Show why* asks for the explanation
+  (ADR-036) only when wanted, so the position can be studied first; Newer / Older step
+  through the list. Built from `/games/{id}` and `/games/{id}/analysis`, so any page can
+  open it; Phase 30 grows it into the study board.
+- **"Analyse all" on the Accuracy page** when one platform is picked (analysis runs per
+  account); server actions find the account from the session, never from the page, and
+  check their arguments (they come from the browser).
+
+### Alternatives
+- **Link to the Streamlit game page** until Phase 30: two apps side by side.
+- **A list without a board:** moves you can't look at.
+
+### Consequences
+- (+) From a finding to the position in two clicks, all in the new app.
+- (−) The panel reads the whole game for one move; fine at this size.

@@ -1,23 +1,9 @@
-import type { ReactNode } from "react";
-
 import { StackedBar, WdlBar } from "@/components/bars";
+import { Kpi } from "@/components/kpi";
 import { Sparkline } from "@/components/overview/sparkline";
 import type { Schemas } from "@/lib/api-schema-types";
 import { count, decimal, monthYear, percent } from "@/lib/format";
 import { type RatingSeries, ratingSummary } from "@/lib/ratings";
-
-function Kpi({ label, value, aside, children }: { label: string; value: string; aside?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-2 rounded-xl border bg-card p-5">
-      <span className="text-sm text-muted-foreground">{label}</span>
-      <div className="flex flex-wrap items-baseline gap-x-2.5">
-        <span className="text-3xl font-bold tracking-tight tabular-nums">{value}</span>
-        {aside}
-      </div>
-      {children}
-    </div>
-  );
-}
 
 export function KpiCards({
   overview,

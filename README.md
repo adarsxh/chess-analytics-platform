@@ -32,7 +32,7 @@ analysis). PostgreSQL is used for storage. The frontend is moving from Streamlit
 | V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), studying your own positions on a board, deeper openings (Phases 8–17) |
 | V3 | Lichess next to Chess.com: Lichess ingestion (Phase 18, done), a platform switch in the dashboard (Phase 19, done) |
 | V4 | Accounts: email + password sign-in and linked chess accounts (Phases 20–21, done), a combined Chess.com + Lichess view (Phase 22, done), daily automatic sync (Phase 23, done) |
-| V5 | Staying signed in after a reload (Phase 24, done); a new Next.js web app replacing the Streamlit dashboard (Phases 25–31: scaffold, sign-in, Overview and Openings done); then cloud deployment, managed DB, scalable workers, monitoring |
+| V5 | Staying signed in after a reload (Phase 24, done); a new Next.js web app replacing the Streamlit dashboard (Phases 25–31: scaffold, sign-in, Overview, Openings, Accuracy and Time done); then cloud deployment, managed DB, scalable workers, monitoring |
 | V6 | Airflow orchestration, data quality, Parquet/Delta analytics |
 
 **V2, still to come:**
@@ -194,7 +194,12 @@ they live in the URL, so a view can be bookmarked; *Sync now* syncs the linked a
 real board (pick a move in the table, drag it, or click a piece to see its legal squares,
 blue where the move came up in your games, then click a square; ← goes back; the line is in the URL, so
 the browser's Back works too), and results per opening family or full name for White and
-Black. See `web/README.md`.
+Black. **Accuracy** and **Time**: key numbers, monthly accuracy and errors, your moves by
+game phase, position, clock left and think time as clickable bars (a segment lists those
+moves; a move opens in a side panel with the board, your move and the engine's best as
+arrows, and *Show why*), results by opponent strength, accuracy per game with a 25-game
+average, and *Analyse the rest* with live progress (one platform at a time). The Overview's
+findings link straight to their moves. See `web/README.md`.
 
 ## Dashboard
 

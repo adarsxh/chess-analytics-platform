@@ -31,20 +31,6 @@ export function parseOpeningsView(params: Params): OpeningsView {
   };
 }
 
-/**
- * The current URL with some parameters changed (`null` removes one); the filters and
- * anything else stay. Defaults are left out so URLs stay short.
- */
-export function withParams(current: string | URLSearchParams, changes: Record<string, string | null>): string {
-  const query = new URLSearchParams(current);
-  for (const [key, value] of Object.entries(changes)) {
-    if (value === null || value === "") query.delete(key);
-    else query.set(key, value);
-  }
-  const text = query.toString();
-  return text ? `?${text}` : "";
-}
-
 /** The explorer at a line: `line` is null at the start position, `color` white by default. */
 export function explorerParams(color: Color, line: string[]): Record<string, string | null> {
   return { color: color === "white" ? null : color, line: line.length ? line.join(",") : null };
