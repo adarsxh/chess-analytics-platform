@@ -17,6 +17,7 @@ export type Finding = {
   tag: string; // short label above the text
   text: string;
   page: "time" | "accuracy" | "openings";
+  segment?: string; // the chart segment behind it (dimension:bucket:label), opened on the page
 };
 
 export type InsightViews = {
@@ -58,6 +59,7 @@ function timeTrouble(time?: Schemas["TimeManagement"]): Finding | null {
       `You score **${fixed(low, 0)}%** in games where your clock runs low, against ` +
       `**${fixed(high, 0)}%** otherwise (${thousands(trouble.games)} games reached time trouble).`,
     page: "time",
+    segment: "clock:time_trouble:blunder",
   };
 }
 
@@ -75,6 +77,7 @@ function longThinks(time?: Schemas["TimeManagement"]): Finding | null {
       `moves, **${fixed(slowRate / quickRate, 1)}×** as often as on quick moves. You saw these ` +
       "positions were critical: worth studying.",
     page: "time",
+    segment: "think_time:30s_plus:blunder",
   };
 }
 
@@ -94,6 +97,7 @@ function weakestPhase(weaknesses?: Schemas["Weaknesses"]): Finding | null {
       `You blunder **${fixed(worstRate, 1)}** times per 100 moves in the ${worst.phase}, ` +
       `against ${fixed(bestRate, 1)} in the ${best.phase}.`,
     page: "accuracy",
+    segment: `phase:${worst.phase}:blunder`,
   };
 }
 
@@ -110,6 +114,7 @@ function winningPositions(weaknesses?: Schemas["Weaknesses"]): Finding | null {
       `When you're ahead you blunder **${fixed(winRate, 1)}** times per 100 moves, more than ` +
       `in equal positions (${fixed(equalRate, 1)}). Converting a lead is worth practice.`,
     page: "accuracy",
+    segment: "position:winning:blunder",
   };
 }
 

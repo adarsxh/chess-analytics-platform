@@ -9,7 +9,8 @@ import { games, NoGames, ScopeGate, scopeName, StatsHeader } from "@/components/
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
 import { type Filters, parseFilters } from "@/lib/filters";
-import { type OpeningsView, parseOpeningsView, withParams } from "@/lib/openings";
+import { type OpeningsView, parseOpeningsView } from "@/lib/openings";
+import { searchString, withParams } from "@/lib/url";
 import { getStats, type ReadableScope, readable, scopeFor } from "@/lib/stats";
 
 export const metadata: Metadata = { title: "Openings" };
@@ -38,9 +39,7 @@ async function Openings({ searchParams }: { searchParams: PageProps<"/openings">
   ]);
   if (overview.total.games === 0) return <NoGames title="Openings" filters={filters} />;
 
-  const query = new URLSearchParams(
-    Object.entries(params).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : [])),
-  );
+  const query = searchString(params);
   const groupHref = {
     family: `/openings${withParams(query, { group: null })}`,
     name: `/openings${withParams(query, { group: "name" })}`,

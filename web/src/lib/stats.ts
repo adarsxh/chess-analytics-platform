@@ -13,6 +13,8 @@ export type StatsViews = {
   time: Schemas["TimeManagement"];
   openings: Schemas["OpeningStats"][];
   explorer: Schemas["Explorer"];
+  "accuracy-by-month": Schemas["MonthlyQuality"][];
+  moves: Schemas["MoveList"];
 };
 
 /** Whose games a page shows: every linked account, or the one on the chosen platform. */

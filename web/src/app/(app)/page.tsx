@@ -9,7 +9,7 @@ import { TopOpenings } from "@/components/overview/top-openings";
 import { Panel } from "@/components/panel";
 import { games, NoGames, ScopeGate, scopeName, StatsHeader } from "@/components/scope-gate";
 import { Skeleton } from "@/components/ui/skeleton";
-import { parseFilters } from "@/lib/filters";
+import { filtersQuery, parseFilters } from "@/lib/filters";
 import { monthYear } from "@/lib/format";
 import { findings } from "@/lib/insights";
 import { ratingSeries } from "@/lib/ratings";
@@ -56,7 +56,7 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/">["search
         <Panel title="Rating history" className="xl:col-span-2">
           <RatingChart series={series} />
         </Panel>
-        <Findings items={findings({ overview, weaknesses, time, openings })} />
+        <Findings items={findings({ overview, weaknesses, time, openings })} filters={filtersQuery(filters)} />
       </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ThinkTime time={time} />

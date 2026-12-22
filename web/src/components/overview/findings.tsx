@@ -1,7 +1,14 @@
+import { ArrowRight } from "lucide-react";
+import Link from "next/link";
+
 import { Emphasis, Panel } from "@/components/panel";
 import type { Finding } from "@/lib/insights";
+import { withParams } from "@/lib/url";
 
-export function Findings({ items }: { items: Finding[] }) {
+const LINK_TEXT = { time: "See these moves", accuracy: "See these moves", openings: "Open Openings" };
+
+/** `filters`: the page's filter query, kept when a finding opens its page. */
+export function Findings({ items, filters }: { items: Finding[]; filters: string }) {
   return (
     <Panel title="What stands out">
       {items.length === 0 ? (
@@ -16,6 +23,12 @@ export function Findings({ items }: { items: Finding[] }) {
               <p className="text-sm leading-relaxed text-muted-foreground">
                 <Emphasis text={f.text} />
               </p>
+              <Link
+                href={`/${f.page}${withParams(filters, { segment: f.segment ?? null })}${f.segment ? "#moves" : ""}`}
+                className="flex items-center gap-1 self-start text-xs font-medium text-chart-1 hover:underline"
+              >
+                {f.segment ? LINK_TEXT[f.page] : LINK_TEXT.openings} <ArrowRight className="size-3" aria-hidden="true" />
+              </Link>
             </li>
           ))}
         </ul>

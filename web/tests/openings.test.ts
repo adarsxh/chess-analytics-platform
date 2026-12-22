@@ -6,8 +6,8 @@ import {
   moveLabel,
   parseOpeningsView,
   standouts,
-  withParams,
 } from "@/lib/openings";
+import { withParams } from "@/lib/url";
 
 const opening = (name: string, color: "white" | "black", games: number, score: number | null) =>
   ({ opening: name, color, eco: null, games, wins: 0, draws: 0, losses: 0, score_percent: score === null ? null : String(score) }) as never;
