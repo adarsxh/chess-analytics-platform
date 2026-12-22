@@ -3,10 +3,10 @@
 import { Chess } from "chess.js";
 import { ChevronLeft, RotateCcw } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useOptimistic, useState, useTransition } from "react";
+import { type CSSProperties, useEffect, useOptimistic, useState, useTransition } from "react";
 
 import { MeterBar, scoreColor, WdlBar } from "@/components/bars";
-import { ChessBoard, LAST_MOVE } from "@/components/chess-board";
+import { ChessBoard, LAST_MOVE, SELECTED, targetStyle } from "@/components/chess-board";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -29,6 +29,10 @@ export function OpeningExplorer({ data }: { data: Schemas["Explorer"] }) {
   const [fen, setFen] = useOptimistic(data.fen);
   const [notice, setNotice] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
+  // The clicked piece, for this position only (Back in the browser drops it).
+  const [selection, setSelection] = useState<{ fen: string; square: string } | null>(null);
+  const selected = selection?.fen === data.fen ? selection.square : null;
+  const setSelected = (square: string | null) => setSelection(square ? { fen: data.fen, square } : null);
 
   const line = data.moves.map((m) => m.uci);
   const atLimit = line.length >= data.depth_limit;
@@ -37,6 +41,7 @@ export function OpeningExplorer({ data }: { data: Schemas["Explorer"] }) {
   const go = (color: Color, next: string[], nextFen?: string) => {
     setNotice(null);
     setHovered(null);
+    setSelected(null);
     startTransition(() => {
       if (nextFen) setFen(nextFen);
       router.push(`${pathname}${withParams(params, explorerParams(color, next))}`, { scroll: false });
@@ -61,20 +66,41 @@ export function OpeningExplorer({ data }: { data: Schemas["Explorer"] }) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const onPieceDrop = ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {
-    if (!targetSquare || atLimit) return false;
-    const played = data.next.find((n) => n.uci.startsWith(sourceSquare + targetSquare));
+  /** Play from → to if any game of yours had it; otherwise say so. True when played. */
+  const tryMove = (from: string, to: string) => {
+    if (atLimit) return false;
+    const played = data.next.find((n) => n.uci.startsWith(from + to));
     if (played) {
       play(played.uci);
       return true;
     }
     try {
-      const move = new Chess(data.fen).move({ from: sourceSquare, to: targetSquare, promotion: "q" });
+      const move = new Chess(data.fen).move({ from, to, promotion: "q" });
       setNotice(`${move.san} never came up here in your games.`);
     } catch {
-      // Illegal: the piece goes back.
+      // Illegal: nothing happens.
     }
     return false;
+  };
+
+  const onPieceDrop = ({ sourceSquare, targetSquare }: { sourceSquare: string; targetSquare: string | null }) => {
+    setSelected(null);
+    return targetSquare ? tryMove(sourceSquare, targetSquare) : false;
+  };
+
+  // Click a piece to see where it can go (blue: played in your games, grey: never), then
+  // click a square to move it there. Clicking another of your pieces switches to it.
+  const legal = selected ? new Chess(data.fen).moves({ square: selected as never, verbose: true }) : [];
+  const onSquareClick = ({ piece, square }: { piece: { pieceType: string } | null; square: string }) => {
+    if (pending || atLimit) return;
+    if (selected && legal.some((m) => m.to === square)) {
+      tryMove(selected, square);
+      setSelected(null);
+      return;
+    }
+    const own = piece?.pieceType.startsWith(turn) && square !== selected;
+    setSelected(own ? square : null);
+    if (own) setNotice(null);
   };
 
   const shown = hovered ? data.next.filter((n) => n.uci === hovered) : data.next.slice(0, 3);
@@ -87,7 +113,15 @@ export function OpeningExplorer({ data }: { data: Schemas["Explorer"] }) {
         return { startSquare, endSquare, color };
       });
   const last = line.at(-1);
-  const squareStyles = last && !pending ? Object.fromEntries(squares(last).map((s) => [s, LAST_MOVE])) : {};
+  const squareStyles: Record<string, CSSProperties> =
+    last && !pending ? Object.fromEntries(squares(last).map((s) => [s, LAST_MOVE])) : {};
+  if (selected && !pending) {
+    squareStyles[selected] = SELECTED;
+    for (const m of legal) {
+      const inGames = data.next.some((n) => n.uci.startsWith(m.from + m.to));
+      squareStyles[m.to] = { ...squareStyles[m.to], ...targetStyle(Boolean(m.captured), inGames) };
+    }
+  }
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,460px)_1fr]">
@@ -100,6 +134,8 @@ export function OpeningExplorer({ data }: { data: Schemas["Explorer"] }) {
           squareStyles={squareStyles}
           canDragPiece={({ piece }) => !atLimit && !pending && piece.pieceType.startsWith(turn)}
           onPieceDrop={onPieceDrop}
+          onPieceDrag={() => setSelected(null)}
+          onSquareClick={onSquareClick}
         />
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={back} disabled={line.length === 0}>
@@ -207,7 +243,7 @@ export function OpeningExplorer({ data }: { data: Schemas["Explorer"] }) {
           </>
         )}
         <p className="text-xs text-muted-foreground" role={notice ? "status" : undefined}>
-          {notice ?? `Pick a move or drag it on the board; ← goes back. Moves marked · have fewer than ${MIN_GAMES} games.`}
+          {notice ?? `Pick a move in the table, or click a piece then a square (blue dots: played in your games). ← goes back. Moves marked · have fewer than ${MIN_GAMES} games.`}
         </p>
       </div>
     </div>
