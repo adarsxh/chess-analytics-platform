@@ -32,7 +32,7 @@ analysis). PostgreSQL is used for storage. The frontend is moving from Streamlit
 | V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), studying your own positions on a board, deeper openings (Phases 8–17) |
 | V3 | Lichess next to Chess.com: Lichess ingestion (Phase 18, done), a platform switch in the dashboard (Phase 19, done) |
 | V4 | Accounts: email + password sign-in and linked chess accounts (Phases 20–21, done), a combined Chess.com + Lichess view (Phase 22, done), daily automatic sync (Phase 23, done) |
-| V5 | Staying signed in after a reload (Phase 24, done); a new Next.js web app replacing the Streamlit dashboard (Phases 25–31: scaffold, sign-in, Overview, Openings, Accuracy and Time done); then cloud deployment, managed DB, scalable workers, monitoring |
+| V5 | Staying signed in after a reload (Phase 24, done); a new Next.js web app replacing the Streamlit dashboard (Phases 25–31: scaffold, sign-in and every analysis page done; game page and accounts next); then cloud deployment, managed DB, scalable workers, monitoring |
 | V6 | Airflow orchestration, data quality, Parquet/Delta analytics |
 
 **V2, still to come:**
@@ -162,6 +162,7 @@ versioned under `/api/v1`; `/health` and `/health/ready` are not.
 | GET | `/api/v1/players/{username}/stats/overview` | Wins / draws / losses: total, by time class, by colour |
 | GET | `/api/v1/players/{username}/stats/rating-history` | Rating after the last rated game of each day, per time class |
 | GET | `/api/v1/players/{username}/stats/openings` | Most played openings per colour (`group_by=family\|name`, `limit`) |
+| GET | `/api/v1/players/{username}/stats/games` | The games, newest first, by page (`outcome`, `limit`, `offset`), with our accuracy and errors (ADR-046) |
 | GET | `/api/v1/players/{username}/stats/accuracy` | Accuracy and errors per analysed game, with coverage |
 | GET | `/api/v1/players/{username}/stats/accuracy-by-month` | Accuracy and errors per calendar month (UTC), with each month's coverage |
 | GET | `/api/v1/players/{username}/stats/weaknesses` | Share of each move label (best … blunder) by game phase and by position, results and accuracy by opponent strength |
@@ -199,7 +200,10 @@ game phase, position, clock left and think time as clickable bars (a segment lis
 moves; a move opens in a side panel with the board, your move and the engine's best as
 arrows, and *Show why*), results by opponent strength, accuracy per game with a 25-game
 average, and *Analyse the rest* with live progress (one platform at a time). The Overview's
-findings link straight to their moves. See `web/README.md`.
+findings link straight to their moves. **Opponents**: score by the opponent's country
+(chart with your overall score as a line, table, minimum games). **All games**: every game
+with result, accuracy and errors, filtered like the other pages and paged; a game opens in
+a side panel with your Great moves and errors, each on the board. See `web/README.md`.
 
 ## Dashboard
 

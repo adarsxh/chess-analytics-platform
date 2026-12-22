@@ -12,10 +12,10 @@ export const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/openings", label: "Openings", icon: Grid2x2, ready: true },
       { href: "/accuracy", label: "Accuracy", icon: Crosshair, ready: true },
       { href: "/time", label: "Time", icon: Clock, ready: true },
-      { href: "/opponents", label: "Opponents", icon: Users, ready: false },
+      { href: "/opponents", label: "Opponents", icon: Users, ready: true },
     ],
   },
-  { section: "Games", items: [{ href: "/games", label: "All games", icon: List, ready: false }] },
+  { section: "Games", items: [{ href: "/games", label: "All games", icon: List, ready: true }] },
   {
     section: "Account",
     items: [{ href: "/accounts", label: "My accounts", icon: UserRound, ready: false }],

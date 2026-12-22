@@ -98,3 +98,15 @@ def test_combined_stats_need_a_session(make_settings, session_factory) -> None:
     app.dependency_overrides[get_session_factory] = lambda: session_factory
     with TestClient(app) as anonymous:
         assert anonymous.get("/api/v1/me/stats/overview").status_code == 401
+
+
+def test_combined_game_list(api, two_platforms) -> None:
+    link(api, "chesscom", "MeOnChesscom")
+    link(api, "lichess", "MeOnLichess")
+    listing = api.get("/api/v1/me/stats/games").json()
+    assert listing["total"] == 2
+    assert {(g["platform"], g["outcome"]) for g in listing["games"]} == {
+        ("chesscom", "win"), ("lichess", "loss"),
+    }  # fmt: skip
+    losses = api.get("/api/v1/me/stats/games", params={"outcome": "loss", "limit": 1}).json()
+    assert (losses["total"], losses["games"][0]["opponent_username"]) == (1, "OppB")
