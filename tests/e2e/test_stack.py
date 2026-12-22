@@ -17,6 +17,7 @@ pytestmark = pytest.mark.e2e
 
 API = os.environ.get("CHESS_E2E_API_URL", "http://127.0.0.1:18000")  # tests/e2e/compose.yaml
 DASHBOARD = os.environ.get("CHESS_E2E_DASHBOARD_URL", "http://127.0.0.1:18501")
+WEB = os.environ.get("CHESS_E2E_WEB_URL", "http://127.0.0.1:13000")
 PLAYER = "e2e_player"  # served by tests/e2e/stub_chesscom.py
 LICHESS_PLAYER = "e2e_lichess"  # served by tests/e2e/stub_lichess.py
 JOB_TIMEOUT_SECONDS = 60
@@ -203,3 +204,11 @@ def test_the_dashboard_is_up() -> None:
     # Its behaviour is tested with AppTest in frontend/tests; here: the image starts and serves.
     response = httpx2.get(f"{DASHBOARD}/_stcore/health", timeout=10)
     assert (response.status_code, response.text) == (200, "ok")
+
+
+def test_web_app_sends_visitors_to_sign_in() -> None:
+    with httpx2.Client(base_url=WEB, timeout=10) as web:
+        assert web.get("/").headers["location"].endswith("/sign-in")
+        page = web.get("/sign-in")
+        assert page.status_code == 200
+        assert "Chess Analytics" in page.text

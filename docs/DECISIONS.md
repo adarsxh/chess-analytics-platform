@@ -1456,3 +1456,47 @@ every page reload or new tab signed the user out.
 - (−) Set by JavaScript, the cookie can't be `HttpOnly`, so a script injected into the
   page could read it. The dashboard renders no user-written HTML; revisit with deployment
   (a proxy can set an HttpOnly cookie).
+
+## ADR-043: A Next.js web app replaces the Streamlit dashboard
+
+- **Status:** Accepted · **Date:** 2026-12-22
+
+### Context
+The Streamlit dashboard shows the right numbers but looks scattered: one long column,
+filters mixed with navigation, plain numbers with no comparison, default chart styling.
+The user wants a professional product people come back to (mockup:
+https://claude.ai/artifact/15npmmos7Y6fMkXHQfBzJa). Streamlit can be restyled only so far.
+
+### Decision
+- **A Next.js app in `web/`** (TypeScript, App Router, Tailwind CSS, shadcn/ui), its own
+  image and compose service (port 3000). It replaces the dashboard page by page
+  (Phases 25–31); the dashboard keeps working until then.
+- **Backend for frontend:** the browser talks only to Next.js. Its server keeps the API's
+  session token in an **HttpOnly** cookie (`chess_session`, SameSite=Lax, Secure except on
+  local http) and calls FastAPI with it. FastAPI needs no CORS and can stay private.
+  Sign in, create account and sign out are Server Actions; a quick check in `proxy.ts`
+  sends visitors without a cookie to sign in, and the API stays the judge (a 401 sends the
+  user to `/session-expired`, which deletes the cookie). No session data of our own: the
+  cookie holds the API's opaque token (ADR-039).
+- **Types from the API:** `src/lib/api-schema.d.ts` is generated from FastAPI's OpenAPI
+  schema (`npm run gen:api`, `scripts/export_openapi.py`, no database needed). CI fails
+  if it is out of date.
+- **Next.js 16 defaults kept:** Cache Components and partial prerendering: the page frame
+  is static and instant; per-user parts stream in behind loading skeletons.
+- **Dark theme first,** one blue accent, orange for errors (mockup colours as CSS variables).
+- **Tests:** Vitest for server code (API client, proxy); the e2e stack checks the web app
+  sends visitors to sign in. CI has a `web` job: types up to date, lint, typecheck, tests,
+  build; the `docker` job builds the image and runs it in the e2e stack.
+
+### Alternatives
+- **Restyle Streamlit:** 2–3 days for about 70% of the mockup; layout and interaction
+  stay limited.
+- **Browser calls FastAPI directly (SPA):** the token readable by page scripts, CORS, a
+  public API, spinners instead of server rendering.
+
+### Consequences
+- (+) Full control of design; resolves ADR-042's non-HttpOnly cookie; a standard web stack
+  ready for deployment.
+- (−) A second language (TypeScript) and toolchain (npm) in the repository; two frontends
+  side by side until Phase 31.
+- The `web` CI job is not yet a required status check (the ruleset is applied by hand).

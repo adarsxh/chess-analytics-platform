@@ -1,0 +1,15 @@
+# Chess Analytics web app
+
+The Next.js frontend (ADR-043), replacing the Streamlit dashboard page by page.
+The browser talks only to this app; its server calls the FastAPI backend with the
+session token, kept in an HttpOnly cookie.
+
+```bash
+npm install
+npm run dev          # http://localhost:3000, API at CHESS_API_URL (default localhost:8000)
+npm test             # unit tests (Vitest)
+npm run lint && npm run typecheck
+npm run gen:api      # regenerate src/lib/api-schema.d.ts after changing the API
+```
+
+Set `CHESS_COOKIE_SECURE=false` when running a production build over plain http.

@@ -17,8 +17,8 @@ blunders and mistakes) through an API and a dashboard.
 
 A modular monolith in Python: one codebase with clear internal boundaries and two
 runtime entrypoints, an **API** (FastAPI) and a **worker** (ingestion and engine
-analysis). PostgreSQL is used for storage and Streamlit for the frontend, which
-talks to the backend only over HTTP.
+analysis). PostgreSQL is used for storage. The frontend is moving from Streamlit
+(`frontend/`) to a Next.js web app (`web/`, ADR-043); both reach the backend only over HTTP.
 
 - [Architecture](docs/ARCHITECTURE.md): components, boundaries, data flow
 - [Decisions](docs/DECISIONS.md): architecture decision records (ADRs)
@@ -32,7 +32,7 @@ talks to the backend only over HTTP.
 | V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), studying your own positions on a board, deeper openings (Phases 8–17) |
 | V3 | Lichess next to Chess.com: Lichess ingestion (Phase 18, done), a platform switch in the dashboard (Phase 19, done) |
 | V4 | Accounts: email + password sign-in and linked chess accounts (Phases 20–21, done), a combined Chess.com + Lichess view (Phase 22, done), daily automatic sync (Phase 23, done) |
-| V5 | Staying signed in after a reload (Phase 24, done); then cloud deployment, managed DB, scalable workers, monitoring |
+| V5 | Staying signed in after a reload (Phase 24, done); a new Next.js web app replacing the Streamlit dashboard (Phases 25–31: scaffold and sign-in done); then cloud deployment, managed DB, scalable workers, monitoring |
 | V6 | Airflow orchestration, data quality, Parquet/Delta analytics |
 
 **V2, still to come:**
@@ -179,6 +179,14 @@ versioned under `/api/v1`; `/health` and `/health/ready` are not.
 All `stats` endpoints accept `time_class`, `since` and `until` (dates, inclusive, UTC).
 Accuracy is this project's own (ADR-026), so it differs from Chess.com's.
 
+## Web app (new, in progress)
+
+A Next.js app in `web/` (ADR-043), replacing the dashboard below page by page. Run with the
+stack (`docker compose up -d`) and open http://localhost:3000, or develop it with
+`cd web && npm install && npm run dev`. The browser talks only to the web app; its server
+calls the API with your session, kept in an HttpOnly cookie. Done so far: sign in, create
+an account, sign out, and the app frame (sidebar, Overview placeholder). See `web/README.md`.
+
 ## Dashboard
 
 A Streamlit app in `frontend/` (its own project and image; it reaches the backend only
@@ -247,6 +255,7 @@ CHESS_TEST_DATABASE_URL=postgresql+psycopg://chess:change-me@localhost:5432/ches
 uv run pytest -m live            # opt-in: smoke test against the real Chess.com API
 uv run ruff check . && uv run ruff format --check .   # lints frontend/ too
 (cd frontend && uv run pytest)   # dashboard: API client, tables, pages (Streamlit AppTest)
+(cd web && npm test && npm run lint && npm run typecheck)   # web app (Vitest, ESLint, tsc)
 ```
 
 Live tests are excluded by default and never run in CI; all other tests use mocked HTTP
@@ -286,6 +295,7 @@ gh pr merge --squash --delete-branch
 src/chess_analytics/   application package (one subpackage per component)
 tests/                 unit, integration, engine and e2e tests
 frontend/              Streamlit dashboard: separate project, image and tests
+web/                   Next.js web app (ADR-043), replacing the dashboard
 compose.yaml           local stack: Postgres, migrate, API, worker, dashboard
 Dockerfile             multi-stage API / worker image (includes Stockfish)
 alembic.ini            Alembic config (DB URL comes from settings)

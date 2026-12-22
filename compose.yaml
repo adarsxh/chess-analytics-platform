@@ -102,5 +102,20 @@ services:
       retries: 3
       start_period: 10s
 
+  web:
+    # The Next.js web app (web/, ADR-043): replaces the dashboard page by page (Phases 25-31).
+    # Its server calls the API with the session token; the browser only talks to it.
+    build: ./web
+    image: ${CHESS_WEB_IMAGE:-chess-analytics-web:local}  # CI sets its built image
+    environment:
+      CHESS_API_URL: http://api:8000
+      CHESS_COOKIE_SECURE: "false"  # plain http on localhost; a deployment is https
+    ports:
+      - "127.0.0.1:${CHESS_WEB_PORT:-3000}:3000"
+    cpus: 1.0
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   pgdata:
