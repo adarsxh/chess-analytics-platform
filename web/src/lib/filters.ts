@@ -39,12 +39,13 @@ export function parseFilters(params: Params): Filters {
   };
 }
 
-/** The filters as the URL's query string; defaults are left out. */
-export function filtersQuery(filters: Filters): string {
-  const query = new URLSearchParams();
-  if (filters.platform !== "all") query.set("platform", filters.platform);
-  if (filters.timeClass !== "all") query.set("time_class", filters.timeClass);
-  if (filters.range !== "all") query.set("range", filters.range);
+/** The filters as the URL's query string, over any other parameters; defaults are left out. */
+export function filtersQuery(filters: Filters, others?: URLSearchParams | string): string {
+  const query = new URLSearchParams(others);
+  const set = (key: string, value: string) => (value === "all" ? query.delete(key) : query.set(key, value));
+  set("platform", filters.platform);
+  set("time_class", filters.timeClass);
+  set("range", filters.range);
   const text = query.toString();
   return text ? `?${text}` : "";
 }

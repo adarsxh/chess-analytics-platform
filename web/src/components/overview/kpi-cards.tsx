@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { StackedBar, WdlBar } from "@/components/bars";
 import { Sparkline } from "@/components/overview/sparkline";
 import type { Schemas } from "@/lib/api-schema-types";
 import { count, decimal, monthYear, percent } from "@/lib/format";
@@ -14,17 +15,6 @@ function Kpi({ label, value, aside, children }: { label: string; value: string; 
         {aside}
       </div>
       {children}
-    </div>
-  );
-}
-
-function Bar({ parts, label }: { parts: { value: number; color: string }[]; label: string }) {
-  const total = parts.reduce((sum, p) => sum + p.value, 0) || 1;
-  return (
-    <div role="img" aria-label={label} className="mt-2 flex h-2 gap-0.5 overflow-hidden rounded-full">
-      {parts.map((p, i) => (
-        <div key={i} style={{ width: `${(p.value / total) * 100}%`, background: p.color }} />
-      ))}
     </div>
   );
 }
@@ -64,14 +54,7 @@ export function KpiCards({
         </span>
       </Kpi>
       <Kpi label="Score" value={percent(total.score_percent)} aside={<span className="text-sm text-muted-foreground">of {count(total.games)} games</span>}>
-        <Bar
-          label={`${count(total.wins)} wins, ${count(total.draws)} draws, ${count(total.losses)} losses`}
-          parts={[
-            { value: total.wins, color: "var(--chart-1)" },
-            { value: total.draws, color: "var(--chart-2)" },
-            { value: total.losses, color: "var(--chart-3)" },
-          ]}
-        />
+        <WdlBar className="mt-2" wins={total.wins} draws={total.draws} losses={total.losses} />
         <span className="text-xs text-muted-foreground tabular-nums">
           {count(total.wins)} W · {count(total.draws)} D · {count(total.losses)} L
         </span>
@@ -85,7 +68,8 @@ export function KpiCards({
         </span>
       </Kpi>
       <Kpi label="Blunders per game" value={decimal(q.blunders_per_game)} aside={<span className="text-sm text-muted-foreground">{decimal(q.mistakes_per_game)} mistakes</span>}>
-        <Bar
+        <StackedBar
+          className="mt-2"
           label={`${decimal(q.inaccuracies_per_game)} inaccuracies, ${decimal(q.mistakes_per_game)} mistakes, ${decimal(q.blunders_per_game)} blunders per game`}
           parts={[
             { value: Number(q.inaccuracies_per_game ?? 0), color: "var(--chart-4)" },

@@ -12,6 +12,7 @@ export type StatsViews = {
   weaknesses: Schemas["Weaknesses"];
   time: Schemas["TimeManagement"];
   openings: Schemas["OpeningStats"][];
+  explorer: Schemas["Explorer"];
 };
 
 /** Whose games a page shows: every linked account, or the one on the chosen platform. */
@@ -19,6 +20,13 @@ export type Scope =
   | { kind: "all"; accounts: number }
   | { kind: "player"; platform: "chesscom" | "lichess"; username: string }
   | { kind: "not-linked"; platform: "chesscom" | "lichess" };
+
+/** A scope with an account to read (it may still have no games in the filters). */
+export type ReadableScope = Exclude<Scope, { kind: "not-linked" }>;
+
+export function readable(scope: Scope): scope is ReadableScope {
+  return scope.kind === "player" || (scope.kind === "all" && scope.accounts > 0);
+}
 
 export async function scopeFor(filters: Filters): Promise<Scope> {
   const me = await currentUser();
@@ -32,7 +40,7 @@ export async function scopeFor(filters: Filters): Promise<Scope> {
 /** One statistics view for the scope and filters. */
 export async function getStats<V extends keyof StatsViews>(
   view: V,
-  scope: Exclude<Scope, { kind: "not-linked" }>,
+  scope: ReadableScope,
   filters: Filters,
   extra: Record<string, string | number> = {},
 ): Promise<StatsViews[V]> {

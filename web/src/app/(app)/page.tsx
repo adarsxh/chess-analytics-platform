@@ -1,21 +1,19 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { EmptyState } from "@/components/empty-state";
-import { FilterBar } from "@/components/filter-bar";
 import { Findings } from "@/components/overview/findings";
 import { KpiCards } from "@/components/overview/kpi-cards";
 import { RatingChart } from "@/components/overview/rating-chart";
 import { ThinkTime } from "@/components/overview/think-time";
 import { TopOpenings } from "@/components/overview/top-openings";
-import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
+import { games, NoGames, ScopeGate, scopeName, StatsHeader } from "@/components/scope-gate";
 import { Skeleton } from "@/components/ui/skeleton";
-import { parseFilters, PLATFORMS } from "@/lib/filters";
-import { count, monthYear } from "@/lib/format";
+import { parseFilters } from "@/lib/filters";
+import { monthYear } from "@/lib/format";
 import { findings } from "@/lib/insights";
 import { ratingSeries } from "@/lib/ratings";
-import { getStats, scopeFor } from "@/lib/stats";
+import { getStats, readable, scopeFor } from "@/lib/stats";
 
 export const metadata: Metadata = { title: "Overview" };
 
@@ -32,31 +30,7 @@ export default function OverviewPage({ searchParams }: PageProps<"/">) {
 async function Overview({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
   const filters = parseFilters(await searchParams);
   const scope = await scopeFor(filters);
-  const header = (subtitle?: string) => (
-    <PageHeader title="Overview" subtitle={subtitle} actions={<FilterBar filters={filters} />} />
-  );
-
-  if (scope.kind === "not-linked") {
-    return (
-      <>
-        {header()}
-        <EmptyState title={`No ${PLATFORMS[scope.platform]} account linked`}>
-          Link it under My accounts (on the current dashboard for now), then its games appear here.
-        </EmptyState>
-      </>
-    );
-  }
-  if (scope.kind === "all" && scope.accounts === 0) {
-    return (
-      <>
-        {header()}
-        <EmptyState title="Link a chess account to begin">
-          Link your Chess.com or Lichess account under My accounts (on the current dashboard for
-          now). Its games are synced and analysed automatically.
-        </EmptyState>
-      </>
-    );
-  }
+  if (!readable(scope)) return <ScopeGate title="Overview" filters={filters} scope={scope} />;
 
   const [overview, ratings, accuracy, weaknesses, time, openings] = await Promise.all([
     getStats("overview", scope, filters),
@@ -67,25 +41,16 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/">["search
     getStats("openings", scope, filters),
   ]);
 
-  if (overview.total.games === 0) {
-    return (
-      <>
-        {header()}
-        <EmptyState title="No games in this range">Try another time control or a longer period.</EmptyState>
-      </>
-    );
-  }
+  if (overview.total.games === 0) return <NoGames title="Overview" filters={filters} />;
 
   const series = ratingSeries(ratings);
   const days = ratings.map((p) => p.day).sort();
-  const who = scope.kind === "player" ? `${scope.username} on ${PLATFORMS[scope.platform]}` : "All linked accounts";
   const [from, to] = [days[0], days[days.length - 1]].map((d) => (d ? monthYear(d) : ""));
   const span = !from ? "" : from === to ? ` · ${from}` : ` · ${from} – ${to}`;
-  const games = overview.total.games;
 
   return (
     <>
-      {header(`${who} · ${count(games)} game${games === 1 ? "" : "s"}${span}`)}
+      <StatsHeader title="Overview" filters={filters} subtitle={`${scopeName(scope)} · ${games(overview.total.games)}${span}`} />
       <KpiCards overview={overview} series={series[0]} accuracy={accuracy} weaknesses={weaknesses} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Panel title="Rating history" className="xl:col-span-2">

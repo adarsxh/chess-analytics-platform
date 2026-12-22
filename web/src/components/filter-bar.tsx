@@ -1,7 +1,7 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useActionState, useTransition } from "react";
 
 import { type SyncState, syncNow } from "@/app/(app)/actions";
@@ -23,14 +23,16 @@ import {
 export function FilterBar({ filters }: { filters: Filters }) {
   const router = useRouter();
   const pathname = usePathname();
+  const params = useSearchParams();
   const [navigating, startNavigation] = useTransition();
   const [sync, syncAction, syncing] = useActionState<SyncState>(
     syncNow.bind(null, filters.platform),
     undefined,
   );
 
+  // The page's own parameters (e.g. the explorer's line) stay; only the filters change.
   const change = (next: Partial<Filters>) =>
-    startNavigation(() => router.replace(`${pathname}${filtersQuery({ ...filters, ...next })}`));
+    startNavigation(() => router.replace(`${pathname}${filtersQuery({ ...filters, ...next }, params)}`));
 
   return (
     <div className="flex flex-col items-end gap-2">
