@@ -162,6 +162,7 @@ versioned under `/api/v1`; `/health` and `/health/ready` are not.
 | GET | `/api/v1/players/{username}/stats/overview` | Wins / draws / losses: total, by time class, by colour |
 | GET | `/api/v1/players/{username}/stats/rating-history` | Rating after the last rated game of each day, per time class |
 | GET | `/api/v1/players/{username}/stats/openings` | Most played openings per colour (`group_by=family\|name`, `limit`) |
+| GET | `/api/v1/players/{username}/stats/games` | The games, newest first, by page (`outcome`, `limit`, `offset`), with our accuracy and errors (ADR-046) |
 | GET | `/api/v1/players/{username}/stats/accuracy` | Accuracy and errors per analysed game, with coverage |
 | GET | `/api/v1/players/{username}/stats/accuracy-by-month` | Accuracy and errors per calendar month (UTC), with each month's coverage |
 | GET | `/api/v1/players/{username}/stats/weaknesses` | Share of each move label (best … blunder) by game phase and by position, results and accuracy by opponent strength |
