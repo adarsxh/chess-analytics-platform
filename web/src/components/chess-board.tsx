@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { Chessboard, type ChessboardOptions } from "react-chessboard";
 
 /**
@@ -18,11 +19,29 @@ export function ChessBoard(options: ChessboardOptions) {
           dropSquareStyle: { boxShadow: "inset 0 0 0 3px rgba(47, 111, 235, 0.8)" },
           animationDurationInMs: 180,
           allowDrawingArrows: false,
+          dragActivationDistance: 5, // a click with a little mouse movement stays a click
           ...options,
         }}
       />
     </div>
   );
+}
+
+/** The clicked piece's square. */
+export const SELECTED = { backgroundColor: "rgba(47, 111, 235, 0.55)" };
+
+/**
+ * Where the clicked piece can go: a dot, or a ring around a piece it can take. Blue when
+ * the move came up in your games, grey when it never did.
+ */
+export function targetStyle(capture: boolean, inGames: boolean): CSSProperties {
+  const color = inGames ? "rgba(47, 111, 235, 0.85)" : "rgba(20, 30, 45, 0.35)";
+  return {
+    backgroundImage: capture
+      ? `radial-gradient(circle, transparent 58%, ${color} 60%)`
+      : `radial-gradient(circle, ${color} 22%, transparent 24%)`,
+    cursor: "pointer",
+  };
 }
 
 /** Highlight for the last move's squares. */

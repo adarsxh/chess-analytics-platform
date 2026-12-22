@@ -191,7 +191,8 @@ score, accuracy, blunders), rating history per platform and time control, *What 
 openings. A top bar picks the platform (All, Chess.com, Lichess), time control and period;
 they live in the URL, so a view can be bookmarked; *Sync now* syncs the linked accounts.
 **Openings**: best and weakest opening per colour (10+ games), the opening explorer on a
-real board (pick a move in the table or drag it; ← goes back; the line is in the URL, so
+real board (pick a move in the table, drag it, or click a piece to see its legal squares,
+blue where the move came up in your games, then click a square; ← goes back; the line is in the URL, so
 the browser's Back works too), and results per opening family or full name for White and
 Black. See `web/README.md`.
 
