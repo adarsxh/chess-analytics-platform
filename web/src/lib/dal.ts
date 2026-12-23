@@ -45,3 +45,13 @@ export const getGame = cache((gameId: number) => orNull(signedInFetch<Schemas["G
 export const getAnalysis = cache((gameId: number) =>
   orNull(signedInFetch<Schemas["GameAnalysisResponse"]>(`/api/v1/games/${gameId}/analysis`)),
 );
+
+/** A linked account's profile: record and when it was last synced. */
+export const getPlayer = cache((platform: string, username: string) =>
+  orNull(signedInFetch<Schemas["PlayerResponse"]>(`/api/v1/players/${encodeURIComponent(username)}`, { platform })),
+);
+
+/** How many of an account's games are analysed, queued and running. */
+export const getAnalysisProgress = cache((platform: string, username: string) =>
+  orNull(signedInFetch<Schemas["AnalysisProgressResponse"]>(`/api/v1/players/${encodeURIComponent(username)}/analysis`, { platform })),
+);

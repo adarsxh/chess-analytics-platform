@@ -1627,3 +1627,34 @@ Pressing → should feel instant, and a link should still open a given move.
 - (−) The whole game and analysis go to the browser (tens of KB for a long game).
 - (−) The sidebar's highlight now streams in (`/games/<id>` can't be prerendered with its
   path), so the nav shows without a highlight for a moment.
+
+## ADR-048: Retire the Streamlit dashboard
+
+- **Status:** Accepted · **Date:** 2026-12-23 · **Supersedes:** ADR-027 for the UI
+
+### Context
+The Next.js web app (ADR-043) now has every page the Streamlit dashboard had: Overview,
+Openings with the explorer, Accuracy, Time, Opponents, All games, the game page and, last,
+My accounts (Phase 31). Keeping both means two UIs to update whenever the API changes,
+a second image and container, and CI steps for both.
+
+### Decision
+- **Delete `frontend/`** with its image, compose service, CI steps (unit, AppTest and e2e
+  page tests) and the e2e health check. Git history keeps the code.
+- **My accounts in the web app:** link by platform and username (server action, checked
+  like the API's username rule), and per account its games, last sync and share analysed,
+  with *Sync* and *Remove*. Sync and Remove only act on an account the session has
+  linked: the server looks it up in `/me` and ignores what else the browser sends.
+- Remove asks once more in place (no browser dialog), and says the games stay.
+
+### Alternatives
+- **Stop running it but keep the code:** dead code that drifts from the API.
+- **Keep both:** double the work for every API change.
+
+### Consequences
+- (+) One UI, one frontend image; CI is a few minutes shorter.
+- (−) The dashboard's end-to-end page tests are gone; the web app has unit tests and an
+  e2e check that it starts and redirects to sign-in. Browser e2e tests (Playwright) would
+  close that gap.
+- (−) A few dashboard extras aren't ported: the opponent's move labels on the game page
+  (by choice: the app judges your play) and following a sync until it finishes.

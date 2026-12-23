@@ -16,7 +16,6 @@ import pytest
 pytestmark = pytest.mark.e2e
 
 API = os.environ.get("CHESS_E2E_API_URL", "http://127.0.0.1:18000")  # tests/e2e/compose.yaml
-DASHBOARD = os.environ.get("CHESS_E2E_DASHBOARD_URL", "http://127.0.0.1:18501")
 WEB = os.environ.get("CHESS_E2E_WEB_URL", "http://127.0.0.1:13000")
 PLAYER = "e2e_player"  # served by tests/e2e/stub_chesscom.py
 LICHESS_PLAYER = "e2e_lichess"  # served by tests/e2e/stub_lichess.py
@@ -198,12 +197,6 @@ def test_combined_stats_cover_both_platforms(api: httpx2.Client) -> None:
     assert total["games"] == 3  # 2 on Chess.com + 1 on Lichess
     history = api.get("/api/v1/me/stats/rating-history").json()
     assert {point["platform"] for point in history} == {"chesscom", "lichess"}
-
-
-def test_the_dashboard_is_up() -> None:
-    # Its behaviour is tested with AppTest in frontend/tests; here: the image starts and serves.
-    response = httpx2.get(f"{DASHBOARD}/_stcore/health", timeout=10)
-    assert (response.status_code, response.text) == (200, "ok")
 
 
 def test_web_app_sends_visitors_to_sign_in() -> None:

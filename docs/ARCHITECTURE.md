@@ -16,8 +16,7 @@ internal boundaries, deployed as a small number of processes:
 |----------|-------------------------------|--------------------------------------------|
 | API      | `chess_analytics.api`         | HTTP requests: validation, job submission, reads |
 | Worker   | `chess_analytics.worker`      | Long-running work: ingestion, parsing, engine analysis |
-| Frontend | `frontend/` (Streamlit)       | UI; talks to the API over HTTP only (being replaced) |
-| Web app  | `web/` (Next.js)              | The new UI (ADR-043): its server calls the API with the session from an HttpOnly cookie |
+| Web app  | `web/` (Next.js)              | The UI (ADR-043): its server calls the API with the session from an HttpOnly cookie; it replaced the Streamlit dashboard (ADR-048) |
 | Database | PostgreSQL                    | All persistent state, including the job queue |
 
 ## 2. Component diagram
@@ -28,8 +27,7 @@ internal boundaries, deployed as a small number of processes:
   └──────────┬───────────┘
   ┌──────────▼───────────┐
   │  Web app (Next.js)   │   server side: session cookie → Bearer token
-  │  (Streamlit, until   │   HTTP only — never imports backend code
-  │   Phase 31)          │
+  │                      │   HTTP only — never imports backend code
   └──────────┬───────────┘
              │ REST / JSON
   ┌──────────▼───────────┐
@@ -89,7 +87,7 @@ only in that platform's adapter. Adding a new platform means adding
 
 ## 4. End-to-end data flow (V1)
 
-1. A client (the dashboard, `curl`) calls `POST /api/v1/players/{username}/sync`
+1. A client (the web app, `curl`) calls `POST /api/v1/players/{username}/sync`
    (`?platform=chesscom` by default; ADR-021).
 2. API validates the username format, enqueues a deduplicated `sync_player` job in
    `ops.jobs` and returns `202` with the job immediately. A sync already queued or running
@@ -117,7 +115,7 @@ only in that platform's adapter. Adding a new platform means adding
 9. Client polls `GET /api/v1/jobs/{job_id}` and reads games through the API.
 
 All steps are implemented and tested end to end in CI, including a real Stockfish
-analysis and the dashboard rendering the API's real responses (Phases 5–7).
+analysis; the web app's pages are unit-tested and its image is started in the same stack.
 
 Each of steps 3–4, 5 and 7 can be **re-run on its own**: re-parse without re-fetching,
 or re-analyse with a new engine version without re-fetching or re-parsing.

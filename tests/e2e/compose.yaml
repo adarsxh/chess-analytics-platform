@@ -10,8 +10,7 @@
 #
 # Isolated from the development stack, so both can run at once and `down -v` can never
 # delete development data: its own project name (hence its own containers, network and
-# database volume), no host port for its database, the API on 18000, the dashboard on 18501,
-# the web app on 13000.
+# database volume), no host port for its database, the API on 18000, the web app on 13000.
 
 name: chess-analytics-e2e
 
@@ -22,10 +21,6 @@ services:
   api:
     ports: !override
       - "127.0.0.1:18000:8000"
-
-  dashboard:
-    ports: !override
-      - "127.0.0.1:18501:8501"
 
   web:
     ports: !override
