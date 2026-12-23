@@ -1,18 +1,22 @@
 "use client";
 
 import { Chess } from "chess.js";
-import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, FlipVertical2, SkipBack, SkipForward, Undo2 } from "lucide-react";
+import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, Cpu, FlipVertical2, SkipBack, SkipForward, Undo2, Volume2, VolumeX } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { ChessBoard, LAST_MOVE, SELECTED, targetStyle } from "@/components/chess-board";
+import { EvalBar } from "@/components/game/eval-bar";
 import { EvalGraph } from "@/components/game/eval-graph";
 import { ExplainMove } from "@/components/moves/explain-move";
 import { Button } from "@/components/ui/button";
 import { percent } from "@/lib/format";
 import { clock, LABEL_BY_ID, type MoveLabel, seconds } from "@/lib/moves";
 import { squares } from "@/lib/openings";
-import { clocksAt, GLYPH, jump, notablePlies, numbered, type Step } from "@/lib/review";
+import { clocksAt, GLYPH, jump, lineSan, notablePlies, numbered, type Step } from "@/lib/review";
+import { playSound, setMuted, useMuted } from "@/lib/sound";
 import type { Color } from "@/lib/study";
+import { soundOf } from "@/lib/uci";
+import { ENGINE_DEPTH, useEngine } from "@/lib/use-engine";
 import { cn } from "@/lib/utils";
 
 const ENGINE_ARROW = "rgba(91, 157, 255, 0.9)";
@@ -26,7 +30,9 @@ type Tried = { san: string; uci: string; fen: string };
  * One game, move by move: the board, your win chance through the game, every move (your
  * Great moves and errors marked), the engine's line, and "Show why" on your notable moves.
  * Stepping happens in the browser (← → Home End); the URL keeps ?ply=N so a link opens
- * the same move. Moving a piece tries your own idea from there, until you go back.
+ * the same move. Moving a piece tries your own idea from there, until you go back: the
+ * in-browser engine evaluates it live (ADR-050), as it does a game that isn't analysed.
+ * Beside the board, a bar shows your win chance and what the last move changed.
  */
 export function GameReview({
   gameId,
@@ -53,12 +59,21 @@ export function GameReview({
   const [showEngine, setShowEngine] = useState(true);
   const notable = notablePlies(steps);
 
+  const muted = useMuted();
+
   const step = steps[ply];
   const fen = tried.at(-1)?.fen ?? step.fen;
   const trying = tried.length > 0;
+  const turn = fen.split(" ")[1] === "b" ? "b" : "w";
+  // The stored analysis where there is one; the browser's engine for your own moves and
+  // for games that aren't analysed.
+  const live = trying || step.win === null;
+  const engine = useEngine(live ? fen : null, me);
+  const winAt = (index: number, at: string) => (index >= 0 && steps[index].win !== null ? steps[index].win : (engine.known(at)?.win ?? null));
 
   const setPly = (next: number) => {
     const clamped = Math.max(0, Math.min(last, next));
+    if (clamped !== ply || trying) playSound(soundOf(steps[clamped].san ?? ""));
     setTried([]);
     setSelected(null);
     setPlyState(clamped);
@@ -69,7 +84,12 @@ export function GameReview({
     window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
   };
 
-  const back = () => (trying ? (setTried(tried.slice(0, -1)), setSelected(null)) : setPly(ply - 1));
+  const back = () => {
+    if (!trying) return setPly(ply - 1);
+    playSound("move");
+    setTried(tried.slice(0, -1));
+    setSelected(null);
+  };
 
   // Keyboard: ← → step (← also takes back a tried move), Home / End, Esc back to the game.
   const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -93,23 +113,39 @@ export function GameReview({
   }, []);
 
   /** Play from → to in the shown position: the game's next move steps on, anything else is tried. */
-  const play = (from: string, to: string) => {
+  const play = (from: string, to: string, promotion = "q") => {
     let move;
     try {
-      move = new Chess(fen).move({ from, to, promotion: "q" });
+      move = new Chess(fen).move({ from, to, promotion });
     } catch {
       return false; // illegal
     }
     setSelected(null);
-    if (!trying && steps[ply + 1]?.uci?.startsWith(from + to)) {
+    if (!trying && steps[ply + 1]?.uci === move.lan) {
       setPly(ply + 1);
     } else {
+      playSound(soundOf(move.san));
       setTried([...tried, { san: move.san, uci: move.lan, fen: move.after }]);
     }
     return true;
   };
 
-  const turn = fen.split(" ")[1] === "b" ? "b" : "w";
+  // What the bar and the engine card show: the stored analysis, or the live engine.
+  const current = live
+    ? { win: engine.view?.result?.win ?? null, eval: engine.view?.result?.eval ?? null, best: engine.view?.result?.pv[0] ?? null,
+        line: engine.view?.result ? lineSan(fen, engine.view.result.pv) : [], depth: engine.view?.result?.depth ?? null, thinking: !engine.view?.done }
+    : { win: step.win, eval: step.eval, best: step.bestUci, line: step.line, depth: null, thinking: false };
+  const previousWin = trying ? winAt(tried.length === 1 ? ply : -1, tried.at(-2)?.fen ?? step.fen) : ply > 0 ? winAt(ply - 1, steps[ply - 1].fen) : null;
+  const delta = current.win !== null && previousWin !== null && (trying || ply > 0) ? current.win - previousWin : null;
+  const moverIsMe = (turn === "w" ? "black" : "white") === me; // the side that just moved
+  const deltaLabel = !trying && step.mine && step.label && step.label !== "forced" ? LABEL_BY_ID[step.label as MoveLabel] : null;
+  const deltaColor = deltaLabel?.color ?? (moverIsMe && delta !== null ? (delta <= -30 ? LABEL_BY_ID.blunder.color : delta <= -20 ? LABEL_BY_ID.mistake.color : delta <= -10 ? LABEL_BY_ID.inaccuracy.color : undefined) : undefined);
+  const playBest = () => {
+    if (!current.best) return;
+    const [from, to] = squares(current.best);
+    play(from, to, current.best[4]);
+  };
+
   const legal = selected ? new Chess(fen).moves({ square: selected as never, verbose: true }) : [];
   const onSquareClick = ({ piece, square }: { piece: { pieceType: string } | null; square: string }) => {
     if (selected && legal.some((m) => m.to === square)) {
@@ -128,8 +164,8 @@ export function GameReview({
     for (const m of legal) squareStyles[m.to] = { ...squareStyles[m.to], ...targetStyle(Boolean(m.captured), true) };
   }
   const arrows =
-    showEngine && !trying && step.bestUci
-      ? [{ startSquare: squares(step.bestUci)[0], endSquare: squares(step.bestUci)[1], color: ENGINE_ARROW }]
+    showEngine && current.best
+      ? [{ startSquare: squares(current.best)[0], endSquare: squares(current.best)[1], color: ENGINE_ARROW }]
       : [];
   const clocks = clocksAt(steps, ply, startClockMs);
   const top: Color = orientation === "white" ? "black" : "white";
@@ -141,17 +177,22 @@ export function GameReview({
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,540px)_1fr]">
       <div className="flex flex-col gap-2">
         <PlayerBar player={players[top]} you={top === me} clockMs={clocks[top]} toMove={turn === top[0]} />
-        <ChessBoard
-          id="game-review"
-          position={fen}
-          boardOrientation={orientation}
-          arrows={arrows}
-          squareStyles={squareStyles}
-          canDragPiece={({ piece }) => piece.pieceType.startsWith(turn)}
-          onPieceDrop={({ sourceSquare, targetSquare }) => (targetSquare ? play(sourceSquare, targetSquare) : false)}
-          onPieceDrag={() => setSelected(null)}
-          onSquareClick={onSquareClick}
-        />
+        <div className="flex gap-2">
+          <EvalBar win={current.win} me={me} orientation={orientation} delta={delta} deltaColor={deltaColor} thinking={live && current.thinking} />
+          <div className="min-w-0 flex-1">
+            <ChessBoard
+              id="game-review"
+              position={fen}
+              boardOrientation={orientation}
+              arrows={arrows}
+              squareStyles={squareStyles}
+              canDragPiece={({ piece }) => piece.pieceType.startsWith(turn)}
+              onPieceDrop={({ sourceSquare, targetSquare }) => (targetSquare ? play(sourceSquare, targetSquare) : false)}
+              onPieceDrag={() => setSelected(null)}
+              onSquareClick={onSquareClick}
+            />
+          </div>
+        </div>
         <PlayerBar player={players[bottom]} you={bottom === me} clockMs={clocks[bottom]} toMove={turn === bottom[0]} />
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex gap-1">
@@ -178,29 +219,56 @@ export function GameReview({
             <IconButton label="Flip board" onClick={() => setOrientation(orientation === "white" ? "black" : "white")}>
               <FlipVertical2 />
             </IconButton>
+            <IconButton label={muted ? "Sound on" : "Sound off"} onClick={() => setMuted(!muted)}>
+              {muted ? <VolumeX /> : <Volume2 />}
+            </IconButton>
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          ← → step through the game, Home / End jump. Move a piece to try your own idea; ← takes it back.
+          ← → step through the game, Home / End jump. Move a piece to try your own idea (the engine
+          evaluates it live); ← takes it back, Esc returns to the game.
         </p>
       </div>
 
       <div className="flex min-w-0 flex-col gap-4">
         {analysed && <EvalGraph steps={steps} ply={ply} onPick={setPly} />}
         {trying ? (
-          <TriedLine base={step} tried={tried} onBack={() => setPly(ply)} />
+          <TriedLine base={step} tried={tried} evaluation={current.eval} win={current.win} delta={delta} onBack={() => setPly(ply)} />
         ) : (
           <CurrentMove gameId={gameId} step={step} before={steps[ply - 1]} analysed={analysed} />
         )}
-        {analysed && !trying && step.line.length > 0 && (
+        {(current.line.length > 0 || (live && current.thinking)) && (
           <div className="flex items-start justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
-            <p className={cn("min-w-0", !showEngine && "text-muted-foreground")}>
-              <span className="mr-2 font-medium">Engine</span>
-              {showEngine ? numbered(step.fen, step.line) : "hidden: think first"}
-            </p>
-            <button type="button" className="shrink-0 text-xs text-muted-foreground hover:text-foreground" onClick={() => setShowEngine(!showEngine)}>
-              {showEngine ? "Hide" : "Show"}
-            </button>
+            <div className={cn("flex min-w-0 flex-col gap-1", !showEngine && "text-muted-foreground")}>
+              <p>
+                <span className="mr-2 font-medium">Engine{current.eval && showEngine ? ` ${current.eval}` : ""}</span>
+                {!showEngine ? "hidden: think first" : current.line.length ? numbered(fen, current.line) : "thinking…"}
+              </p>
+              {live && (
+                <p className="text-xs text-muted-foreground">
+                  In your browser · depth {current.depth ?? 0}
+                  {current.thinking ? ` of ${ENGINE_DEPTH}, thinking…` : ""} ·{" "}
+                  <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">
+                    Stockfish
+                  </a>{" "}
+                  (
+                  <a href="/engine/Copying.txt" target="_blank" className="underline-offset-2 hover:underline">
+                    GPL-3.0
+                  </a>
+                  )
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {showEngine && current.best && (
+                <Button variant="outline" size="xs" onClick={playBest}>
+                  <Cpu aria-hidden="true" /> Play best
+                </Button>
+              )}
+              <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setShowEngine(!showEngine)}>
+                {showEngine ? "Hide" : "Show"}
+              </button>
+            </div>
           </div>
         )}
         <MoveList steps={steps} ply={trying ? -1 : ply} onPick={setPly} />
@@ -248,9 +316,28 @@ function CurrentMove({ gameId, step, before, analysed }: { gameId: number; step:
   );
 }
 
-function TriedLine({ base, tried, onBack }: { base: Step; tried: Tried[]; onBack: () => void }) {
+function TriedLine({
+  base,
+  tried,
+  evaluation,
+  win,
+  delta,
+  onBack,
+}: {
+  base: Step;
+  tried: Tried[];
+  evaluation: string | null;
+  win: number | null;
+  delta: number | null;
+  onBack: () => void;
+}) {
+  const facts = [
+    evaluation && `Evaluation ${evaluation}`,
+    win !== null && `${percent(win, 0)} win chance`,
+    delta !== null && `last move ${delta >= 0 ? "+" : "−"}${Math.abs(delta).toFixed(1)}% for you`,
+  ].filter(Boolean);
   return (
-    <Card title="Your idea" detail="Not analysed: the engine only checked the moves played in the game.">
+    <Card title="Your idea" detail={facts.length ? facts.join(" · ") : "The engine is looking at it…"}>
       <p className="text-sm font-medium">{numbered(base.fen, tried.map((t) => t.san))}</p>
       <Button variant="outline" size="sm" className="self-start" onClick={onBack}>
         <Undo2 aria-hidden="true" /> Back to the game (Esc)

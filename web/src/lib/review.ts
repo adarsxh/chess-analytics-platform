@@ -34,19 +34,18 @@ export type Step = {
   clockMs: number | null; // the mover's clock after the move
 };
 
+/** White's win chance (0–100) for an engine score from White's side. Mate 0 = the side to move is mated. */
+export function whiteWin(scoreCp: number | null, mateIn: number | null, whiteToMove: boolean): number | null {
+  if (mateIn !== null) return mateIn === 0 ? (whiteToMove ? 0 : 100) : mateIn > 0 ? 100 : 0;
+  if (scoreCp === null) return null;
+  const cp = Math.max(-CP_CLAMP, Math.min(CP_CLAMP, scoreCp));
+  return 50 + 50 * (2 / (1 + Math.exp(-WIN_CURVE_SLOPE * cp)) - 1);
+}
+
 /** Your win chance (0–100) in an evaluated position; scores are from White's side. */
 export function winChance(position: Position, side: Color): number | null {
-  let white: number;
-  if (position.mate_in !== null) {
-    // Mate 0: the side to move is mated; after an even ply White is to move.
-    const whiteMated = position.ply % 2 === 0;
-    white = position.mate_in === 0 ? (whiteMated ? 0 : 100) : position.mate_in > 0 ? 100 : 0;
-  } else if (position.score_cp !== null) {
-    const cp = Math.max(-CP_CLAMP, Math.min(CP_CLAMP, position.score_cp));
-    white = 50 + 50 * (2 / (1 + Math.exp(-WIN_CURVE_SLOPE * cp)) - 1);
-  } else {
-    return null;
-  }
+  const white = whiteWin(position.score_cp, position.mate_in, position.ply % 2 === 0); // even ply: White to move
+  if (white === null) return null;
   return side === "white" ? white : 100 - white;
 }
 

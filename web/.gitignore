@@ -42,3 +42,6 @@ next-env.d.ts
 
 # API schema while generating types (npm run gen:api)
 /.openapi.json
+
+# in-browser Stockfish, copied from node_modules by scripts/copy-engine.mjs
+/public/engine/
