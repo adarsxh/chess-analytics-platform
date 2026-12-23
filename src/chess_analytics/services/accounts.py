@@ -7,6 +7,7 @@ its SHA-256, so a leaked database copy cannot be used to sign in. Tokens expire 
 """
 
 import hashlib
+import math
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -42,6 +43,18 @@ class EmailTakenError(AccountError):
 
 class InvalidCredentialsError(AccountError):
     pass
+
+
+class TooManyFailuresError(AccountError):
+    """Too many wrong passwords for this email lately (ADR-049)."""
+
+    def __init__(self, retry_after: timedelta) -> None:
+        self.retry_after_seconds = max(1, math.ceil(retry_after.total_seconds()))
+        minutes = math.ceil(self.retry_after_seconds / 60)
+        super().__init__(
+            f"too many failed sign-ins for this email: try again in {minutes} "
+            f"minute{'' if minutes == 1 else 's'}"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,22 +93,56 @@ def register(
     return signed_in
 
 
+@dataclass(frozen=True, slots=True)
+class LoginLimit:
+    """ADR-049: `max_failures` wrong passwords for one email within `window` block it."""
+
+    max_failures: int = 5
+    window: timedelta = timedelta(minutes=15)
+
+
 def login(
-    session_factory: sessionmaker[Session], *, email: str, password: str, session_days: int
+    session_factory: sessionmaker[Session],
+    *,
+    email: str,
+    password: str,
+    session_days: int,
+    limit: LoginLimit = LoginLimit(),  # noqa: B008 - frozen, safe as a default
+    now: datetime | None = None,
 ) -> SignedIn:
+    now = now or datetime.now(UTC)
+    email_key = email.strip().lower()
+    blocked_for: timedelta | None = None
+    signed_in: SignedIn | None = None
+    # One transaction whatever happens, so a failure is recorded even though we then refuse.
     with session_factory.begin() as session:
         users = UserRepository(session)
-        user = users.by_email(email.strip())
-        try:
-            _hasher.verify(user.password_hash if user else _DUMMY_HASH, password)
-        except (VerifyMismatchError, InvalidHashError):
-            user = None
-        if user is None:
-            raise InvalidCredentialsError("wrong email or password")  # never say which
-        if _hasher.check_needs_rehash(user.password_hash):  # parameters were strengthened
-            user.password_hash = _hasher.hash(password)
-        users.remove_expired_sessions(user, now=datetime.now(UTC))
-        signed_in = _start_session(users, user, session_days)
+        users.lock_email(email_key)
+        failures = users.failures_since(email_key, now - limit.window)
+        if len(failures) >= limit.max_failures:
+            # Blocked: no password check (no work for the attacker's guesses, none counted).
+            # Open again once enough failures have left the window.
+            blocked_for = failures[-limit.max_failures] + limit.window - now
+        else:
+            user = users.by_email(email_key)
+            try:
+                _hasher.verify(user.password_hash if user else _DUMMY_HASH, password)
+            except (VerifyMismatchError, InvalidHashError):
+                user = None
+            if user is None:
+                users.remove_failures_before(now - limit.window)
+                users.add_failure(email_key, now)
+            else:
+                users.clear_failures(email_key)
+                if _hasher.check_needs_rehash(user.password_hash):  # parameters strengthened
+                    user.password_hash = _hasher.hash(password)
+                users.remove_expired_sessions(user, now=now)
+                signed_in = _start_session(users, user, session_days)
+    if blocked_for is not None:
+        log.warning("sign_in_blocked", failures=len(failures))  # no email in logs
+        raise TooManyFailuresError(blocked_for)
+    if signed_in is None:
+        raise InvalidCredentialsError("wrong email or password")  # never say which
     log.info("user_signed_in", user_id=signed_in.user_id)
     return signed_in
 

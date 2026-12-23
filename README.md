@@ -29,7 +29,7 @@ ADR-043) that reaches the backend only over HTTP; it replaced the Streamlit dash
 | V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), studying your own positions on a board, deeper openings (Phases 8–17) |
 | V3 | Lichess next to Chess.com: Lichess ingestion (Phase 18, done), a platform switch in the dashboard (Phase 19, done) |
 | V4 | Accounts: email + password sign-in and linked chess accounts (Phases 20–21, done), a combined Chess.com + Lichess view (Phase 22, done), daily automatic sync (Phase 23, done) |
-| V5 | Staying signed in after a reload (Phase 24, done); a new Next.js web app replacing the Streamlit dashboard (Phases 25–31, done: every page, then the Streamlit dashboard removed); then cloud deployment, managed DB, scalable workers, monitoring |
+| V5 | Staying signed in after a reload (Phase 24, done); a new Next.js web app replacing the Streamlit dashboard (Phases 25–31, done: every page, then the Streamlit dashboard removed); a sign-in attempt limit (done); then password reset, cloud deployment, managed DB, scalable workers, monitoring |
 | V6 | Airflow orchestration, data quality, Parquet/Delta analytics |
 
 **V2, still to come:**
@@ -145,7 +145,7 @@ versioned under `/api/v1`; `/health` and `/health/ready` are not.
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/v1/auth/register` | Create an account (`email`, `password` of 10+ characters) and sign in → token |
-| POST | `/api/v1/auth/login` | Sign in → token (30 days) |
+| POST | `/api/v1/auth/login` | Sign in → token (30 days); `429` + `Retry-After` after 5 wrong passwords for an email in 15 min (ADR-049) |
 | POST | `/api/v1/auth/logout` | End this session |
 | GET | `/api/v1/me` | The signed-in user and their linked chess accounts |
 | POST | `/api/v1/me/players` | Link a chess account (`platform`, `username`) and queue its first sync |

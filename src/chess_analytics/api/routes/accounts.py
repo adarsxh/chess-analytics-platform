@@ -4,6 +4,8 @@ Every other /api/v1 endpoint requires `Authorization: Bearer <token>`; only regi
 and login are open.
 """
 
+from datetime import timedelta
+
 from fastapi import APIRouter, HTTPException, Response, status
 
 from chess_analytics.api.dependencies import (
@@ -56,7 +58,11 @@ def register(
     return _signed_in(signed_in)
 
 
-@auth_router.post("/login", response_model=SignedInResponse, summary="Sign in")
+@auth_router.post(
+    "/login",
+    response_model=SignedInResponse,
+    summary="Sign in (429 + Retry-After after too many wrong passwords, ADR-049)",
+)
 def login(
     body: Credentials, session_factory: SessionFactoryDep, settings: SettingsDep
 ) -> SignedInResponse:
@@ -66,7 +72,17 @@ def login(
             email=body.email,
             password=body.password,
             session_days=settings.session_days,
+            limit=accounts.LoginLimit(
+                max_failures=settings.login_max_failures,
+                window=timedelta(minutes=settings.login_window_minutes),
+            ),
         )
+    except accounts.TooManyFailuresError as exc:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            str(exc),
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        ) from exc
     except accounts.InvalidCredentialsError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
     return _signed_in(signed_in)

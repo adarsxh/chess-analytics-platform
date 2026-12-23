@@ -50,3 +50,18 @@ class UserPlayer(Base):
         ForeignKey("core.players.id", ondelete="RESTRICT"), primary_key=True
     )
     added_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class LoginFailure(IdMixin, Base):
+    """A failed sign-in (ADR-049): too many for one email in a short window block it for a
+    while. Kept only for that window; a successful sign-in clears its email's rows."""
+
+    __tablename__ = "login_failures"
+    __table_args__ = (
+        Index(None, "email_key", "failed_at"),
+        Index(None, "failed_at"),
+        {"schema": APP},
+    )
+
+    email_key: Mapped[str]  # lower-cased and trimmed, whether or not an account has it
+    failed_at: Mapped[datetime]

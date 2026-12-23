@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from chess_analytics.storage.models.app import User, UserPlayer, UserSession
+from chess_analytics.storage.models.app import LoginFailure, User, UserPlayer, UserSession
 from chess_analytics.storage.models.core import Player
 
 
@@ -48,6 +48,35 @@ class UserRepository:
         self._session.execute(
             delete(UserSession).where(UserSession.user_id == user.id, UserSession.expires_at <= now)
         )
+
+    # ---------------------------------------------------- failed sign-ins ---
+
+    def lock_email(self, email_key: str) -> None:
+        """Serialise sign-ins for one email until the transaction ends, so parallel
+        attempts can't slip past the limit together."""
+        self._session.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended("login:" + email_key, 0)))
+        )
+
+    def failures_since(self, email_key: str, since: datetime) -> list[datetime]:
+        """When this email's sign-ins failed since `since`, oldest first."""
+        return list(
+            self._session.scalars(
+                select(LoginFailure.failed_at)
+                .where(LoginFailure.email_key == email_key, LoginFailure.failed_at > since)
+                .order_by(LoginFailure.failed_at)
+            )
+        )
+
+    def add_failure(self, email_key: str, at: datetime) -> None:
+        self._session.add(LoginFailure(email_key=email_key, failed_at=at))
+
+    def clear_failures(self, email_key: str) -> None:
+        self._session.execute(delete(LoginFailure).where(LoginFailure.email_key == email_key))
+
+    def remove_failures_before(self, before: datetime) -> None:
+        """Forget failures that no longer count, for every email."""
+        self._session.execute(delete(LoginFailure).where(LoginFailure.failed_at <= before))
 
     # ---------------------------------------------------------------- players ---
 

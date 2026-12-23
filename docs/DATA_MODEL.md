@@ -12,7 +12,7 @@
 | `core` | Processed | Canonical, platform-neutral players, games, moves | **Current state**, rebuildable from `raw`; lineage via `raw_game_id` + `parser_version` |
 | `analysis` | Analysis | Engine configs, evaluations, classifications | **Versioned** per engine config and classifier version |
 | `ops` | Operations | Job queue | Operational state only; no domain lineage points here |
-| `app` | Application | User accounts, sessions, linked players (V4, ADR-039) | Current state |
+| `app` | Application | User accounts, sessions, linked players (V4, ADR-039), failed sign-ins (ADR-049) | Current state |
 
 ## 2. ER diagram
 
@@ -330,6 +330,13 @@ SHA-256 (`token_hash`, unique) is stored. `expires_at` = sign-in + `CHESS_SESSIO
 
 **`app.user_players`**: `(user_id, player_id)` PK; the chess accounts a user linked
 (unverified: games are public). FK user CASCADE, player RESTRICT; index on `player_id`.
+
+**`app.login_failures`** (ADR-049): one row per wrong password, keyed by `email_key`
+(the email lower-cased and trimmed, whether or not an account has it, so the limit can't
+reveal which emails exist) and `failed_at`. `CHESS_LOGIN_MAX_FAILURES` (5) within
+`CHESS_LOGIN_WINDOW_MINUTES` (15) block that email. A successful sign-in deletes its
+email's rows; each failure deletes every row older than the window. Indexes on
+`(email_key, failed_at)` and `failed_at`.
 
 ## 5. Guarantees and what enforces them
 

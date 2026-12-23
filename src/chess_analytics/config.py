@@ -68,6 +68,10 @@ class Settings(BaseSettings):
 
     # Accounts (ADR-039): how long a sign-in lasts before the user must sign in again.
     session_days: int = Field(default=30, ge=1, le=365)
+    # Sign-in limit (ADR-049): this many wrong passwords for one email within the window
+    # block that email until the oldest of them is older than the window.
+    login_max_failures: int = Field(default=5, ge=1, le=100)
+    login_window_minutes: int = Field(default=15, ge=1, le=1440)
 
     # Worker (python -m chess_analytics.worker). The lease is how long a job stays
     # reserved without a heartbeat; heartbeats are sent every lease / 3.
