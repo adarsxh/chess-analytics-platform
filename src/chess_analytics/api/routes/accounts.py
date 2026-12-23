@@ -6,10 +6,11 @@ and login are open.
 
 from datetime import timedelta
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Response, status
 
 from chess_analytics.api.dependencies import (
     CurrentUserDep,
+    MailerDep,
     SessionDep,
     SessionFactoryDep,
     SettingsDep,
@@ -21,10 +22,14 @@ from chess_analytics.api.schemas import (
     LinkPlayerRequest,
     LinkPlayerResponse,
     MeResponse,
+    PasswordResetConfirm,
+    PasswordResetRequest,
     Platform,
     SignedInResponse,
 )
+from chess_analytics.config import Settings
 from chess_analytics.services import accounts
+from chess_analytics.services.mail import Email
 from chess_analytics.services.sync import request_sync
 from chess_analytics.storage.models.app import User
 from chess_analytics.storage.models.core import Player
@@ -86,6 +91,62 @@ def login(
     except accounts.InvalidCredentialsError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
     return _signed_in(signed_in)
+
+
+@auth_router.post(
+    "/password-reset",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Email a password reset link (always 202: never says whether the email has an account)",
+)
+def request_password_reset(
+    body: PasswordResetRequest,
+    background: BackgroundTasks,
+    session_factory: SessionFactoryDep,
+    settings: SettingsDep,
+    mailer: MailerDep,
+) -> dict[str, str]:
+    link = accounts.request_password_reset(
+        session_factory,
+        email=body.email,
+        minutes=settings.password_reset_minutes,
+        max_per_hour=settings.password_reset_max_per_hour,
+    )
+    if link is not None:
+        # After the response: its timing doesn't reveal whether an email was sent.
+        background.add_task(mailer.send, _reset_email(link, settings))
+    return {"detail": "if an account has this email, a reset link is on its way"}
+
+
+@auth_router.post(
+    "/password-reset/confirm",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Set a new password with the emailed token (signs out every session)",
+)
+def confirm_password_reset(
+    body: PasswordResetConfirm, session_factory: SessionFactoryDep
+) -> Response:
+    try:
+        accounts.reset_password(session_factory, token=body.token, password=body.password)
+    except accounts.InvalidResetError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except accounts.AccountError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _reset_email(link: accounts.ResetLink, settings: Settings) -> Email:
+    url = f"{settings.web_url.rstrip('/')}/reset-password?token={link.token}"
+    return Email(
+        to=link.email,
+        subject="Reset your Chess Analytics password",
+        text=(
+            "Someone (hopefully you) asked to reset the password of your Chess Analytics "
+            "account.\n\n"
+            f"Set a new password here (the link works once, for {settings.password_reset_minutes} "
+            f"minutes):\n{url}\n\n"
+            "If it wasn't you, ignore this email: your password stays the same.\n"
+        ),
+    )
 
 
 @auth_router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="Sign out")

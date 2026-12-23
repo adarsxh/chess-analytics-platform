@@ -510,6 +510,15 @@ class SignedInResponse(BaseModel):
     email: str
 
 
+class PasswordResetRequest(BaseModel):
+    email: str = Field(max_length=320)
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    password: str
+
+
 class LinkedPlayer(BaseModel):
     player_id: int
     platform: Platform

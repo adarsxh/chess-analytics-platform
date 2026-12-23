@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useActionState } from "react";
 
 import { createAccount, type FormState, signIn } from "@/app/sign-in/actions";
@@ -60,6 +62,11 @@ function CredentialsForm({
       <Button type="submit" size="lg" className="h-10" disabled={pending}>
         {pending ? "One moment…" : submit}
       </Button>
+      {id === "sign-in" && (
+        <Link href="/forgot-password" className="self-center text-sm text-muted-foreground hover:text-foreground">
+          Forgot password?
+        </Link>
+      )}
     </form>
   );
 }
@@ -83,5 +90,15 @@ export function SignInForm() {
         />
       </TabsContent>
     </Tabs>
+  );
+}
+
+/** After a password reset: say it worked, above the form. */
+export function ResetNotice() {
+  if (useSearchParams().get("reset") !== "done") return null;
+  return (
+    <p role="status" className="mb-4 rounded-md bg-primary/10 px-3 py-2 text-sm">
+      Password changed. Sign in with the new one; every other session was signed out.
+    </p>
   );
 }

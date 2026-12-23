@@ -12,7 +12,7 @@
 | `core` | Processed | Canonical, platform-neutral players, games, moves | **Current state**, rebuildable from `raw`; lineage via `raw_game_id` + `parser_version` |
 | `analysis` | Analysis | Engine configs, evaluations, classifications | **Versioned** per engine config and classifier version |
 | `ops` | Operations | Job queue | Operational state only; no domain lineage points here |
-| `app` | Application | User accounts, sessions, linked players (V4, ADR-039), failed sign-ins (ADR-049) | Current state |
+| `app` | Application | User accounts, sessions, linked players (V4, ADR-039), failed sign-ins (ADR-049), password resets (ADR-051) | Current state |
 
 ## 2. ER diagram
 
@@ -330,6 +330,12 @@ SHA-256 (`token_hash`, unique) is stored. `expires_at` = sign-in + `CHESS_SESSIO
 
 **`app.user_players`**: `(user_id, player_id)` PK; the chess accounts a user linked
 (unverified: games are public). FK user CASCADE, player RESTRICT; index on `player_id`.
+
+**`app.password_resets`** (ADR-051): one row per reset link asked for. Like sessions, only
+the token's SHA-256 (`token_hash`, unique) is stored; `expires_at` = request +
+`CHESS_PASSWORD_RESET_MINUTES` (30); `used_at` is set when it's used (once). At most
+`CHESS_PASSWORD_RESET_MAX_PER_HOUR` (3) per user per hour (index on `(user_id, created_at)`).
+FK user CASCADE.
 
 **`app.login_failures`** (ADR-049): one row per wrong password, keyed by `email_key`
 (the email lower-cased and trimmed, whether or not an account has it, so the limit can't

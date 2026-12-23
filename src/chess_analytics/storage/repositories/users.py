@@ -9,7 +9,13 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from chess_analytics.storage.models.app import LoginFailure, User, UserPlayer, UserSession
+from chess_analytics.storage.models.app import (
+    LoginFailure,
+    PasswordReset,
+    User,
+    UserPlayer,
+    UserSession,
+)
 from chess_analytics.storage.models.core import Player
 
 
@@ -48,6 +54,36 @@ class UserRepository:
         self._session.execute(
             delete(UserSession).where(UserSession.user_id == user.id, UserSession.expires_at <= now)
         )
+
+    def remove_all_sessions(self, user: User) -> None:
+        """Sign the user out everywhere (after a password reset)."""
+        self._session.execute(delete(UserSession).where(UserSession.user_id == user.id))
+
+    # -------------------------------------------------------- password resets ---
+
+    def add_reset(self, user: User, *, token_hash: str, expires_at: datetime) -> None:
+        self._session.add(
+            PasswordReset(user_id=user.id, token_hash=token_hash, expires_at=expires_at)
+        )
+
+    def resets_since(self, user: User, since: datetime) -> int:
+        return (
+            self._session.scalar(
+                select(func.count())
+                .select_from(PasswordReset)
+                .where(PasswordReset.user_id == user.id, PasswordReset.created_at > since)
+            )
+            or 0
+        )
+
+    def reset_for_token(self, token_hash: str) -> PasswordReset | None:
+        """The reset with this token, locked until the transaction ends (used once)."""
+        return self._session.scalar(
+            select(PasswordReset).where(PasswordReset.token_hash == token_hash).with_for_update()
+        )
+
+    def user(self, user_id: int) -> User | None:
+        return self._session.get(User, user_id)
 
     # ---------------------------------------------------- failed sign-ins ---
 

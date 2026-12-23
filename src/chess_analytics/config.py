@@ -72,6 +72,20 @@ class Settings(BaseSettings):
     # block that email until the oldest of them is older than the window.
     login_max_failures: int = Field(default=5, ge=1, le=100)
     login_window_minutes: int = Field(default=15, ge=1, le=1440)
+    # Password reset (ADR-051): the emailed link's lifetime, and requests per account per hour.
+    password_reset_minutes: int = Field(default=30, ge=5, le=1440)
+    password_reset_max_per_hour: int = Field(default=3, ge=1, le=20)
+    # Where the web app is, for links in emails.
+    web_url: str = "http://localhost:3000"
+
+    # Email over SMTP (ADR-051). No host: emails are not sent (only logged as skipped).
+    # Locally, compose's Mailpit catches them (http://localhost:8025).
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_starttls: bool = True
+    mail_from: str = "Chess Analytics <no-reply@chess-analytics.local>"
 
     # Worker (python -m chess_analytics.worker). The lease is how long a job stays
     # reserved without a heartbeat; heartbeats are sent every lease / 3.

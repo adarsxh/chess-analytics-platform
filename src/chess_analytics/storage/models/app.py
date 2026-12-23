@@ -65,3 +65,16 @@ class LoginFailure(IdMixin, Base):
 
     email_key: Mapped[str]  # lower-cased and trimmed, whether or not an account has it
     failed_at: Mapped[datetime]
+
+
+class PasswordReset(IdMixin, CreatedAtMixin, Base):
+    """A password reset link (ADR-051). Like sessions, only the token's SHA-256 is stored;
+    it expires after `password_reset_minutes` and works once (`used_at`)."""
+
+    __tablename__ = "password_resets"
+    __table_args__ = (Index(None, "user_id", "created_at"), {"schema": APP})
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("app.users.id", ondelete="CASCADE"))
+    token_hash: Mapped[str] = mapped_column(unique=True)
+    expires_at: Mapped[datetime]
+    used_at: Mapped[datetime | None]

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 const SESSION_COOKIE = "chess_session"; // proxy runs apart from the app: no shared imports
-const PUBLIC_PATHS = ["/sign-in", "/session-expired"];
+const PUBLIC_PATHS = ["/sign-in", "/session-expired", "/forgot-password", "/reset-password"];
 
 /**
  * A quick check before any page renders: no session cookie, no app (sign in first); signed

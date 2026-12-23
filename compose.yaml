@@ -47,6 +47,11 @@ services:
       CHESS_LOG_LEVEL: ${CHESS_LOG_LEVEL:-INFO}
       # Inside the compose network the database host is the service name "db".
       CHESS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      # Emails (password reset, ADR-051) go to Mailpit: nothing leaves this machine.
+      CHESS_SMTP_HOST: ${CHESS_SMTP_HOST:-mailpit}
+      CHESS_SMTP_PORT: ${CHESS_SMTP_PORT:-1025}
+      CHESS_SMTP_STARTTLS: ${CHESS_SMTP_STARTTLS:-false}
+      CHESS_WEB_URL: ${CHESS_WEB_URL:-http://localhost:3000}
     ports:
       - "127.0.0.1:${CHESS_API_PORT:-8000}:8000"
     cpus: 1.0  # requests are short; leave the other cores to the workers
@@ -82,6 +87,13 @@ services:
     cpus: 1.0
     deploy:
       replicas: ${CHESS_WORKERS:-1}
+
+  mailpit:
+    # Catches the app's emails locally (ADR-051): read them at http://localhost:8025.
+    image: axllent/mailpit:v1.29
+    ports:
+      - "127.0.0.1:${CHESS_MAILPIT_PORT:-8025}:8025"
+    cpus: 0.5
 
   web:
     # The Next.js web app (web/, ADR-043; it replaced the Streamlit dashboard, ADR-048).
