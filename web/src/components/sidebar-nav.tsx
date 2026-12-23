@@ -2,12 +2,28 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Suspense } from "react";
 
 import { NAV } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
+/**
+ * The main navigation. The current page is highlighted once the path is known: pages with
+ * an id in the path (/games/123) can't be prerendered with it, so the plain nav shows first.
+ */
 export function SidebarNav() {
-  const pathname = usePathname();
+  return (
+    <Suspense fallback={<Nav pathname={null} />}>
+      <CurrentNav />
+    </Suspense>
+  );
+}
+
+function CurrentNav() {
+  return <Nav pathname={usePathname()} />;
+}
+
+function Nav({ pathname }: { pathname: string | null }) {
   return (
     <nav aria-label="Main" className="flex flex-col gap-5">
       {NAV.map(({ section, items }) => (
@@ -16,7 +32,7 @@ export function SidebarNav() {
             {section}
           </span>
           {items.map(({ href, label, icon: Icon, ready }) => {
-            const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+            const active = pathname !== null && (href === "/" ? pathname === "/" : pathname.startsWith(href));
             const classes = "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm";
             if (!ready) {
               return (

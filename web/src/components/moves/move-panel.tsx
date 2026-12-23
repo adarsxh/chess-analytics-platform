@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Maximize2 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -19,7 +19,7 @@ const BEST = "rgba(91, 157, 255, 0.9)";
 /**
  * One of your moves on the board, in a side panel: the position before it, your move
  * (orange arrow) and the engine's best (blue), what it cost, the clock, and "Show why".
- * Phase 30 grows this into the full study board.
+ * "Open in game" shows the same move on the game page.
  */
 export async function MovePanel({
   move,
@@ -92,14 +92,19 @@ export async function MovePanel({
             {steps[1]} <ChevronRight aria-hidden="true" />
           </StepLink>
         </div>
-        <a
-          href={game.url}
-          target="_blank"
-          rel="noreferrer"
-          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-        >
-          Game on {game.platform === "lichess" ? "Lichess" : "Chess.com"} <ExternalLink className="size-3" aria-hidden="true" />
-        </a>
+        <div className="flex items-center gap-3">
+          <Button variant="outline" size="sm" render={<Link href={`/games/${game.game_id}?ply=${studied.ply}`} />}>
+            <Maximize2 aria-hidden="true" /> Open in game
+          </Button>
+          <a
+            href={game.url}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          >
+            {game.platform === "lichess" ? "Lichess" : "Chess.com"} <ExternalLink className="size-3" aria-hidden="true" />
+          </a>
+        </div>
       </div>
     </MoveSheet>
   );

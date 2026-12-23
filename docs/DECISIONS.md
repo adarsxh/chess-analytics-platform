@@ -1592,3 +1592,38 @@ platform's accuracy, not ours (the Streamlit page fetched ours with a second cal
 ### Consequences
 - (+) The page works with every filter; one call per page of 50.
 - (−) Two game listings in the API (the old one for compatibility).
+
+## ADR-047: The game page steps through moves in the browser
+
+- **Status:** Accepted · **Date:** 2026-12-23
+
+### Context
+The game page (`/games/<id>`) shows one game move by move. The game (every move and the
+position after it) and its analysis (every position's evaluation and engine line, every
+move's label) come in two API calls that the server already makes for the side panels.
+Pressing → should feel instant, and a link should still open a given move.
+
+### Decision
+- **The server reads the game once** and turns it into steps (`lib/review.ts`: position,
+  your win chance, evaluation, engine line in SAN, your label) for a client component.
+- **Stepping is client state;** the URL keeps `?ply=N` with `history.replaceState`
+  (Next.js syncs it with the router), so a link or reload opens the same move and stepping
+  doesn't fill the browser history.
+- **Labels only on your moves,** as everywhere else (the app judges your play). Win chance
+  uses the classifier's curve, so the graph and the labels agree.
+- **Trying moves:** any legal move from the shown position starts your own line (chess.js);
+  the game's next move just steps on. It isn't evaluated: there is no engine in the
+  browser and the API only analyses played games. ← takes a tried move back, Esc leaves.
+
+### Alternatives
+- **A server render per move** (like the move panel): simple, but 100–300 ms per step and
+  each step a navigation.
+- **Evaluate tried moves:** an engine in the browser (Stockfish WASM, several MB) or an API
+  for positions; worth it later if trying ideas gets used.
+
+### Consequences
+- (+) Instant stepping, keyboard included; shareable links to a move.
+- (+) No API change.
+- (−) The whole game and analysis go to the browser (tens of KB for a long game).
+- (−) The sidebar's highlight now streams in (`/games/<id>` can't be prerendered with its
+  path), so the nav shows without a highlight for a moment.
