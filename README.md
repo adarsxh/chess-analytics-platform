@@ -206,7 +206,11 @@ game on a board (← → Home End, or click a move; `?ply=` in the URL opens the
 your win chance through the game with your errors marked (click to jump), the engine's
 best line with an arrow, your Great moves and errors marked in the move list with *Show
 why*, the clocks, and *Previous / Next key move*. Move a piece to try your own idea from
-any position; ← or Esc goes back to the game. **My accounts**: link a Chess.com or Lichess
+any position; ← or Esc goes back to the game. An **evaluation bar** beside the board shows
+your win chance and what the last move changed (−33 on a blunder); your own ideas, and games
+that aren't analysed, are evaluated live by Stockfish running in your browser (ADR-050),
+with its best line, an arrow and *Play best*. Moves click, captures thud, checks chime
+(mute button). **My accounts**: link a Chess.com or Lichess
 account by username (its games sync at once), and per account its games, last sync and how
 much is analysed, with *Sync* and *Remove* (its games stay). See `web/README.md`.
 

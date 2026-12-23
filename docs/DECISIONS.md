@@ -1692,3 +1692,40 @@ the API sees the web server's address, not the visitor's.
 - (−) Someone who knows your email can block your sign-in for 15 minutes by guessing; an
   existing session (30 days) isn't affected.
 - (−) Spreading guesses over many emails isn't limited: per-IP limits at the proxy will.
+
+## ADR-050: Stockfish in the browser for positions you try
+
+- **Status:** Accepted · **Date:** 2026-12-23
+
+### Context
+The game page (ADR-047) lets you move pieces to try your own ideas, and shows games that
+aren't analysed yet. Neither has an evaluation: the API only analyses played games, in the
+background. You want an evaluation bar and the best move for any position, live.
+
+### Decision
+- **stockfish.js** (npm `stockfish`, Stockfish 19 to WebAssembly, GPL-3.0), the **lite
+  single-threaded** build: 1.8 MB, runs in a Web Worker, needs no cross-origin isolation
+  headers. `scripts/copy-engine.mjs` copies it to `public/engine/` before `dev` and `build`
+  (not committed); the sign-in proxy lets `/engine/` through.
+- **Used only where the stored analysis has nothing:** positions you try and games without
+  an analysis. Played positions of an analysed game keep the server's evaluation, so the
+  bar, the graph and the move labels agree.
+- `useEngine` searches to depth 18, streaming each depth to the bar; a new position stops
+  the current search first; finished results are kept per position (going back is
+  instant). UCI scores (side to move) become your win chance with the classifier's curve.
+- **Evaluation bar** beside the board: your win chance, and the change from the last move
+  (in the label colour on your errors). **Sounds** are synthesised with the Web Audio API
+  (move, capture, check; mute remembered), so there are no audio files to ship or license.
+- The page links Stockfish's source and licence next to the engine line (GPL).
+
+### Alternatives
+- **An API endpoint running the server's Stockfish:** 0.5–1 s per try, server CPU per click,
+  needs a rate limit; nothing to download.
+- **The full NNUE build (≈94 MB) or multi-threaded:** stronger, but a long download, and
+  threads need COOP/COEP headers that would affect the whole app.
+
+### Consequences
+- (+) Instant, free for the server, works for any position you set up.
+- (−) The lite network is weaker than the server's Stockfish and searches less deep, so a
+  tried position's numbers can differ a little from the stored ones next to it.
+- (−) It uses the visitor's CPU while thinking (about a second per position).
