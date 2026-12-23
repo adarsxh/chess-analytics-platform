@@ -1717,6 +1717,10 @@ background. You want an evaluation bar and the best move for any position, live.
   (in the label colour on your errors). **Sounds** are synthesised with the Web Audio API
   (move, capture, check; mute remembered), so there are no audio files to ship or license.
 - The page links Stockfish's source and licence next to the engine line (GPL).
+- **Label badges** on the last move's square: your moves' stored labels; tried moves (and
+  your moves in games not analysed) labelled from the live engine with the classifier's
+  rules (forced, the engine's best, then 30/20/10/2 win % lost). No Great for tried moves:
+  that needs the second-best line, which the live engine doesn't search.
 
 ### Alternatives
 - **An API endpoint running the server's Stockfish:** 0.5–1 s per try, server CPU per click,

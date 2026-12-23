@@ -51,3 +51,38 @@ export function soundOf(san: string): Sound {
   if (san.includes("+") || san.includes("#")) return "check";
   return san.includes("x") ? "capture" : "move";
 }
+
+export type Label = "forced" | "great" | "best" | "excellent" | "good" | "inaccuracy" | "mistake" | "blunder";
+
+/**
+ * A tried move's label, by the classifier's rules (classification/moves.py), from the live
+ * engine: the only legal move is forced, the engine's choice is best, otherwise by the
+ * mover's win % lost (30 blunder, 20 mistake, 10 inaccuracy, 2 good, below that excellent).
+ * No Great: that needs the second-best line, which the live engine doesn't search.
+ */
+export function labelFor({ forced, best, winLoss }: { forced: boolean; best: boolean; winLoss: number }): Label {
+  if (forced) return "forced";
+  if (best) return "best";
+  if (winLoss >= 30) return "blunder";
+  if (winLoss >= 20) return "mistake";
+  if (winLoss >= 10) return "inaccuracy";
+  if (winLoss >= 2) return "good";
+  return "excellent";
+}
+
+/** The mover's win % lost by a move, from your win chance before and after it. */
+export function moverLoss(myWinBefore: number, myWinAfter: number, moverIsMe: boolean): number {
+  return Math.max(0, moverIsMe ? myWinBefore - myWinAfter : myWinAfter - myWinBefore);
+}
+
+/** The symbol drawn on the board for each label. */
+export const SYMBOL: Record<Label, string> = {
+  great: "!!",
+  best: "★",
+  excellent: "!",
+  good: "✓",
+  inaccuracy: "?!",
+  mistake: "?",
+  blunder: "??",
+  forced: "□",
+};
