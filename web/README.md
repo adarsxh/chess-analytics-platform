@@ -1,6 +1,6 @@
 # Chess Analytics web app
 
-The Next.js frontend (ADR-043), replacing the Streamlit dashboard page by page.
+The Next.js frontend (ADR-043); it replaced the Streamlit dashboard (ADR-048).
 The browser talks only to this app; its server calls the FastAPI backend with the
 session token, kept in an HttpOnly cookie.
 

@@ -1,5 +1,8 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
+
+import { checkUsername, isPlatform, PLATFORM_NAMES } from "@/lib/accounts";
 import { ApiError, apiFetch, type Schemas, Unauthorized } from "@/lib/api";
 import { sessionToken } from "@/lib/session";
 import { currentUser } from "@/lib/dal";
@@ -110,4 +113,67 @@ export async function analyseGame(gameId: number): Promise<{ ok: boolean; messag
   } catch (error) {
     return { ok: false, message: error instanceof ApiError ? error.message : "The server is not reachable." };
   }
+}
+
+export type AccountState = { ok: boolean; message: string; username?: string } | undefined;
+
+const failure = (error: unknown) =>
+  error instanceof Unauthorized
+    ? "Sign in again."
+    : error instanceof ApiError
+      ? `${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}.`
+      : "The server is not reachable.";
+
+/** Link a Chess.com or Lichess account (from the My accounts form); its first sync starts at once. */
+export async function linkAccount(_: AccountState, form: FormData): Promise<AccountState> {
+  const typed = String(form.get("username") ?? "").slice(0, 100); // put back in the field after an error
+  const platform = form.get("platform");
+  if (!isPlatform(platform)) return { ok: false, message: "Pick Chess.com or Lichess.", username: typed };
+  const checked = checkUsername(typed);
+  if (!checked.ok) return { ...checked, username: typed };
+  const token = await sessionToken();
+  if (!token) return { ok: false, message: "Sign in again.", username: typed };
+  try {
+    await apiFetch("/api/v1/me/players", { method: "POST", token, body: { platform, username: checked.username } });
+  } catch (error) {
+    return { ok: false, message: failure(error), username: typed };
+  }
+  revalidatePath("/", "layout"); // every page and the sidebar show the new account
+  return { ok: true, message: `Linked ${checked.username} on ${PLATFORM_NAMES[platform]}. Its games are syncing: a few minutes for a big account.` };
+}
+
+/** One of *your* linked accounts, or null: the browser can send anything. */
+async function linked(platform: unknown, username: unknown) {
+  if (!isPlatform(platform) || typeof username !== "string") return null;
+  const me = await currentUser();
+  return me.players.find((p) => p.platform === platform && p.username.toLowerCase() === username.toLowerCase()) ?? null;
+}
+
+/** Unlink an account; its games stay in the database (other users may have linked it too). */
+export async function unlinkAccount(platform: string, username: string): Promise<AccountState> {
+  const token = await sessionToken();
+  if (!token) return { ok: false, message: "Sign in again." };
+  const player = await linked(platform, username);
+  if (!player) return { ok: false, message: "That account isn't linked." };
+  try {
+    await apiFetch(`/api/v1/me/players/${player.platform}/${encodeURIComponent(player.username)}`, { method: "DELETE", token });
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 404)) return { ok: false, message: failure(error) }; // 404: gone already
+  }
+  revalidatePath("/", "layout");
+  return { ok: true, message: `Removed ${player.username}.` };
+}
+
+/** Sync one linked account now. */
+export async function syncAccount(platform: string, username: string): Promise<AccountState> {
+  const token = await sessionToken();
+  if (!token) return { ok: false, message: "Sign in again." };
+  const player = await linked(platform, username);
+  if (!player) return { ok: false, message: "That account isn't linked." };
+  try {
+    await apiFetch(`/api/v1/players/${encodeURIComponent(player.username)}/sync`, { method: "POST", token, query: { platform: player.platform } });
+  } catch (error) {
+    return { ok: false, message: failure(error) };
+  }
+  return { ok: true, message: "Sync started: new games appear in a minute or two." };
 }

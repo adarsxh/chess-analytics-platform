@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { EmptyState } from "@/components/empty-state";
@@ -18,12 +19,12 @@ export function ScopeGate({ title, filters, scope }: { title: string; filters: F
   const empty =
     scope.kind === "not-linked" ? (
       <EmptyState title={`No ${PLATFORMS[scope.platform]} account linked`}>
-        Link it under My accounts (on the current dashboard for now), then its games appear here.
+        Link it under <AccountsLink />, then its games appear here.
       </EmptyState>
     ) : scope.kind === "all" && scope.accounts === 0 ? (
       <EmptyState title="Link a chess account to begin">
-        Link your Chess.com or Lichess account under My accounts (on the current dashboard for now). Its
-        games are synced and analysed automatically.
+        Link your Chess.com or Lichess account under <AccountsLink />. Its games are synced and
+        analysed automatically.
       </EmptyState>
     ) : null;
   return (
@@ -49,3 +50,11 @@ export function scopeName(scope: ReadableScope): string {
 }
 
 export const games = (n: number) => `${count(n)} game${n === 1 ? "" : "s"}`;
+
+function AccountsLink() {
+  return (
+    <Link href="/accounts" className="font-medium text-foreground underline underline-offset-4">
+      My accounts
+    </Link>
+  );
+}

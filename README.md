@@ -2,23 +2,20 @@
 
 [![CI](https://github.com/adarsxh/chess-analytics-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/adarsxh/chess-analytics-platform/actions/workflows/ci.yml)
 
-Analyse your online chess games: ingest game history from Chess.com, run Stockfish
-analysis, and explore results (win/loss/draw, rating progression, openings,
-blunders and mistakes) through an API and a dashboard.
+Analyse your online chess games: ingest game history from Chess.com and Lichess, run
+Stockfish analysis, and explore results (win/loss/draw, rating progression, openings,
+blunders and mistakes) through an API and a web app.
 
-> **Status:** V1 complete. Chess.com ingestion, processing into a clean model, background
-> jobs, an HTTP API, Stockfish analysis with move classification and accuracy, and a
-> Streamlit dashboard (Phases 1–7). V2 in progress: Phase 8 (dashboard pages) and
-> Phases 9–15 ("Analyse all", accuracy by month, weaknesses, time management, opponent
-> countries, Great moves with MultiPV 2, studying positions on a board) and 16 (why a move
-> is good or bad) done; see the roadmap.
+> **Status:** V1–V4 complete (ingestion, Stockfish analysis, statistics, Lichess, user
+> accounts). V5: the Next.js web app replaced the Streamlit dashboard (Phases 25–31, done);
+> cloud deployment is next. See the roadmap.
 
 ## Architecture at a glance
 
 A modular monolith in Python: one codebase with clear internal boundaries and two
 runtime entrypoints, an **API** (FastAPI) and a **worker** (ingestion and engine
-analysis). PostgreSQL is used for storage. The frontend is moving from Streamlit
-(`frontend/`) to a Next.js web app (`web/`, ADR-043); both reach the backend only over HTTP.
+analysis). PostgreSQL is used for storage. The frontend is a Next.js web app (`web/`,
+ADR-043) that reaches the backend only over HTTP; it replaced the Streamlit dashboard (ADR-048).
 
 - [Architecture](docs/ARCHITECTURE.md): components, boundaries, data flow
 - [Decisions](docs/DECISIONS.md): architecture decision records (ADRs)
@@ -32,7 +29,7 @@ analysis). PostgreSQL is used for storage. The frontend is moving from Streamlit
 | V2 | Better analytics: a page per topic, then analysing all games, accuracy trends, weaknesses, time management, results by opponent country, Brilliant / Great moves (MultiPV 2), studying your own positions on a board, deeper openings (Phases 8–17) |
 | V3 | Lichess next to Chess.com: Lichess ingestion (Phase 18, done), a platform switch in the dashboard (Phase 19, done) |
 | V4 | Accounts: email + password sign-in and linked chess accounts (Phases 20–21, done), a combined Chess.com + Lichess view (Phase 22, done), daily automatic sync (Phase 23, done) |
-| V5 | Staying signed in after a reload (Phase 24, done); a new Next.js web app replacing the Streamlit dashboard (Phases 25–31: scaffold, sign-in, every analysis page and the game page done; accounts next); then cloud deployment, managed DB, scalable workers, monitoring |
+| V5 | Staying signed in after a reload (Phase 24, done); a new Next.js web app replacing the Streamlit dashboard (Phases 25–31, done: every page, then the Streamlit dashboard removed); then cloud deployment, managed DB, scalable workers, monitoring |
 | V6 | Airflow orchestration, data quality, Parquet/Delta analytics |
 
 **V2, still to come:**
@@ -128,7 +125,7 @@ next to the API, each capped at one CPU core (an analysis is single-threaded, so
 would not help it). For a big "Analyse all", run more: set `CHESS_WORKERS=8` in `.env` (or
 `docker compose up -d --scale worker=8`). Docker Desktop's own limit caps all containers
 together (Settings → Resources → CPUs, default 4 here), so raise it to at least the worker
-count + 2 for the database, API and dashboard. Results don't depend on the core a game ran
+count + 2 for the database, API and web app. Results don't depend on the core a game ran
 on: the engine stops after a fixed number of nodes, not after a time limit.
 
 Duplicate requests (same player, same game) return the job already queued; failed jobs
@@ -180,15 +177,15 @@ versioned under `/api/v1`; `/health` and `/health/ready` are not.
 All `stats` endpoints accept `time_class`, `since` and `until` (dates, inclusive, UTC).
 Accuracy is this project's own (ADR-026), so it differs from Chess.com's.
 
-## Web app (new, in progress)
+## Web app
 
-A Next.js app in `web/` (ADR-043), replacing the dashboard below page by page. Run with the
+A Next.js app in `web/` (ADR-043). Run with the
 stack (`docker compose up -d`) and open http://localhost:3000, or develop it with
 `cd web && npm install && npm run dev`. The browser talks only to the web app; its server
 calls the API with your session, kept in an HttpOnly cookie. Done so far: sign in, create
 an account, sign out, the app frame, and the **Overview**: key numbers (rating with trend,
 score, accuracy, blunders), rating history per platform and time control, *What stands out*
-(the dashboard's findings, same thresholds), blunders by think time and most played
+(findings in plain words, each linking to its moves), blunders by think time and most played
 openings. A top bar picks the platform (All, Chess.com, Lichess), time control and period;
 they live in the URL, so a view can be bookmarked; *Sync now* syncs the linked accounts.
 **Openings**: best and weakest opening per colour (10+ games), the opening explorer on a
@@ -209,46 +206,9 @@ game on a board (← → Home End, or click a move; `?ply=` in the URL opens the
 your win chance through the game with your errors marked (click to jump), the engine's
 best line with an arrow, your Great moves and errors marked in the move list with *Show
 why*, the clocks, and *Previous / Next key move*. Move a piece to try your own idea from
-any position; ← or Esc goes back to the game. See `web/README.md`.
-
-## Dashboard
-
-A Streamlit app in `frontend/` (its own project and image; it reaches the backend only
-through the API, ADR-005 / ADR-027). **Sign in or create an account first**; you stay
-signed in across reloads and tabs for 30 days, until you sign out (ADR-042). *My accounts* links your Chess.com and Lichess accounts. Pick a platform (or *All*: every
-linked account together; ratings stay per platform), a
-player (your linked account by default) and optional time class / dates in the sidebar;
-they apply to every page. **Statistics** pages: *Overview* (headline numbers,
-*What stands out*: up to four findings in plain words, each opening the moves behind it;
-results by time class and colour, rating history), *Openings* (results per opening, as White
-and as Black, and an opening explorer: walk through your own games move by move, with your
-score after each move) and *Accuracy* (accuracy, error rates by month, good moves and errors by game phase, winning
-or losing, opponent strength) and per analysed game, with how many
-games are analysed, and *Analyse all* / *Stop* for the older games, with live progress)
-*Time* (games that reached time trouble and the score in them; every move label by clock
-left and by time spent on the move; timed games only) and *Opponents* (your score by the
-opponent's country, with a minimum number of games; countries are fetched in the background
-after each sync).
-**Clicking a segment** of a move chart (Accuracy, Time) lists those moves, e.g. every
-blunder after a 30 s+ think; selecting one opens it on the study board.
-**Games**: the player's games; select one to open it. **Game**: both sides'
-accuracy, the evaluation over the game with your Great moves and errors marked, your moves
-with their labels (a switch adds your opponent's), and an *Analyse* button for games outside the latest 20. Opened at a move
-(`?ply=`), it starts with the **study board**: the position before the move from the
-mover's side, the move played as an arrow, the engine's best move and line hidden until
-*Show best move*, which also explains why the move was a blunder, mistake or Great move
-(ADR-036). ◀ / ▶ replay the game one move at a time (moves strip and evaluation
-beside it), *Play the best line* / *Play their answer* step through the engine's lines,
-and ⏮ / ⏭ jump to your previous or next move. *Sync from Chess.com* (or *Lichess*) in the sidebar
-queues a sync and follows it until it finishes.
-
-```bash
-docker compose up --build            # whole stack; dashboard at http://127.0.0.1:8501
-# or natively, with the API running on :8000:
-cd frontend && uv sync && uv run streamlit run app.py
-```
-
-`CHESS_DASHBOARD_API_URL` points it at another API (default `http://127.0.0.1:8000`).
+any position; ← or Esc goes back to the game. **My accounts**: link a Chess.com or Lichess
+account by username (its games sync at once), and per account its games, last sync and how
+much is analysed, with *Sync* and *Remove* (its games stay). See `web/README.md`.
 
 Running containers keep the code they were built with: after pulling or merging changes,
 `docker compose up -d --build` rebuilds what changed and applies new migrations (the
@@ -277,8 +237,7 @@ uv run pytest                    # unit + engine tests; integration tests are sk
 CHESS_TEST_DATABASE_URL=postgresql+psycopg://chess:change-me@localhost:5432/chess_analytics \
   uv run pytest -m integration   # integration tests against the compose Postgres
 uv run pytest -m live            # opt-in: smoke test against the real Chess.com API
-uv run ruff check . && uv run ruff format --check .   # lints frontend/ too
-(cd frontend && uv run pytest)   # dashboard: API client, tables, pages (Streamlit AppTest)
+uv run ruff check . && uv run ruff format --check .
 (cd web && npm test && npm run lint && npm run typecheck)   # web app (Vitest, ESLint, tsc)
 ```
 
@@ -289,13 +248,12 @@ the pinned version and requires them.
 
 End-to-end tests run the whole stack in Docker, with Chess.com replaced by a local stub
 and a real Stockfish analysing the synced games (CI runs them on every PR). The e2e stack
-is a separate compose project (`chess-analytics-e2e`, API on 18000, dashboard on 18501), so it runs
+is a separate compose project (`chess-analytics-e2e`, API on 18000, web app on 13000), so it runs
 alongside your development stack and its `down -v` only removes its own database:
 
 ```bash
 docker compose -f compose.yaml -f tests/e2e/compose.yaml --env-file .env.example up -d --build --wait
 uv run pytest -m e2e
-(cd frontend && uv run pytest -m e2e)   # dashboard pages against the real e2e API
 docker compose -f compose.yaml -f tests/e2e/compose.yaml --env-file .env.example down -v
 ```
 
@@ -318,9 +276,8 @@ gh pr merge --squash --delete-branch
 ```
 src/chess_analytics/   application package (one subpackage per component)
 tests/                 unit, integration, engine and e2e tests
-frontend/              Streamlit dashboard: separate project, image and tests
-web/                   Next.js web app (ADR-043), replacing the dashboard
-compose.yaml           local stack: Postgres, migrate, API, worker, dashboard
+web/                   Next.js web app (ADR-043)
+compose.yaml           local stack: Postgres, migrate, API, worker, web app
 Dockerfile             multi-stage API / worker image (includes Stockfish)
 alembic.ini            Alembic config (DB URL comes from settings)
 migrations/            schema migrations (versions/ = history)

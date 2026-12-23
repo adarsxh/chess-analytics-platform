@@ -33,8 +33,8 @@ build-backend = "uv_build"
 [tool.ruff]
 line-length = 100
 target-version = "py313"
-# First-party code roots, for import sorting: the backend and the dashboard (frontend/).
-src = ["src", "frontend"]
+# First-party code root, for import sorting.
+src = ["src"]
 
 [tool.ruff.lint]
 # E/F: pycodestyle + pyflakes basics, I: import sorting, B: bugbear (likely bugs),

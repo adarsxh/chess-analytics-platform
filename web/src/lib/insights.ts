@@ -1,6 +1,6 @@
 /**
  * The Overview's "What stands out": findings in plain words, from the statistics views.
- * A port of the dashboard's frontend/dashboard/insights.py, same thresholds: a finding
+ * Ported from the retired Streamlit dashboard (ADR-048), same thresholds: a finding
  * speaks only when enough games or moves are behind it and the difference is not noise.
  * Text marks emphasis with **double asterisks**.
  */
