@@ -1,7 +1,7 @@
 "use client";
 
-import type { CSSProperties } from "react";
-import { Chessboard, type ChessboardOptions } from "react-chessboard";
+import type { CSSProperties, ReactNode } from "react";
+import { Chessboard, type ChessboardOptions, type SquareRenderer } from "react-chessboard";
 
 /**
  * The app's chessboard (react-chessboard), in the theme's colours. Every board in the app
@@ -46,3 +46,32 @@ export function targetStyle(capture: boolean, inGames: boolean): CSSProperties {
 
 /** Highlight for the last move's squares. */
 export const LAST_MOVE = { backgroundColor: "rgba(91, 157, 255, 0.38)" };
+
+/** A move's label on the board: a round badge in the corner of the square it moved to. */
+export type Badge = { square: string; symbol: string; color: string; name: string };
+
+/**
+ * Draws each square (with its `squareStyles`, which a custom renderer must apply itself)
+ * and the badge, if any, on top of the piece. Sizes follow the square (container units).
+ */
+export function badgeRenderer(badge: Badge | null, squareStyles: Record<string, CSSProperties>): SquareRenderer {
+  function Square({ square, children }: { square: string; children?: ReactNode }) {
+    return (
+      <div style={{ width: "100%", height: "100%", position: "relative", containerType: "size", ...squareStyles[square] }}>
+        {children}
+        {badge?.square === square && (
+          <span
+            role="img"
+            aria-label={badge.name}
+            title={badge.name}
+            className="pointer-events-none absolute z-10 flex items-center justify-center rounded-full font-bold leading-none text-white shadow-md ring-2 ring-white/90"
+            style={{ top: "3%", right: "3%", width: "38cqw", height: "38cqw", fontSize: badge.symbol.length > 1 ? "17cqw" : "22cqw", background: badge.color }}
+          >
+            {badge.symbol}
+          </span>
+        )}
+      </div>
+    );
+  }
+  return Square;
+}

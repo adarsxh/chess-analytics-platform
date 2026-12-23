@@ -209,7 +209,9 @@ why*, the clocks, and *Previous / Next key move*. Move a piece to try your own i
 any position; ← or Esc goes back to the game. An **evaluation bar** beside the board shows
 your win chance and what the last move changed (−33 on a blunder); your own ideas, and games
 that aren't analysed, are evaluated live by Stockfish running in your browser (ADR-050),
-with its best line, an arrow and *Play best*. Moves click, captures thud, checks chime
+with its best line, an arrow and *Play best*. The last move's label sits as a badge on its
+square (★ best, !! great, ! excellent, ✓ good, ?! inaccuracy, ? mistake, ?? blunder, □ only
+move): yours from the analysis, tried moves from the live engine. Moves click, captures thud, checks chime
 (mute button). **My accounts**: link a Chess.com or Lichess
 account by username (its games sync at once), and per account its games, last sync and how
 much is analysed, with *Sync* and *Remove* (its games stay). See `web/README.md`.

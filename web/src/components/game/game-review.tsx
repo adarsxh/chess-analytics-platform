@@ -4,7 +4,7 @@ import { Chess } from "chess.js";
 import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, Cpu, FlipVertical2, SkipBack, SkipForward, Undo2, Volume2, VolumeX } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { ChessBoard, LAST_MOVE, SELECTED, targetStyle } from "@/components/chess-board";
+import { type Badge, badgeRenderer, ChessBoard, LAST_MOVE, SELECTED, targetStyle } from "@/components/chess-board";
 import { EvalBar } from "@/components/game/eval-bar";
 import { EvalGraph } from "@/components/game/eval-graph";
 import { ExplainMove } from "@/components/moves/explain-move";
@@ -15,7 +15,7 @@ import { squares } from "@/lib/openings";
 import { clocksAt, GLYPH, jump, lineSan, notablePlies, numbered, type Step } from "@/lib/review";
 import { playSound, setMuted, useMuted } from "@/lib/sound";
 import type { Color } from "@/lib/study";
-import { soundOf } from "@/lib/uci";
+import { type Label, labelFor, moverLoss, soundOf, SYMBOL } from "@/lib/uci";
 import { ENGINE_DEPTH, useEngine } from "@/lib/use-engine";
 import { cn } from "@/lib/utils";
 
@@ -140,6 +140,29 @@ export function GameReview({
   const moverIsMe = (turn === "w" ? "black" : "white") === me; // the side that just moved
   const deltaLabel = !trying && step.mine && step.label && step.label !== "forced" ? LABEL_BY_ID[step.label as MoveLabel] : null;
   const deltaColor = deltaLabel?.color ?? (moverIsMe && delta !== null ? (delta <= -30 ? LABEL_BY_ID.blunder.color : delta <= -20 ? LABEL_BY_ID.mistake.color : delta <= -10 ? LABEL_BY_ID.inaccuracy.color : undefined) : undefined);
+  // The last move's label as a badge on its square: the stored one for your moves in the
+  // game, the live engine's for tried moves (and your moves in games not analysed yet).
+  const lastMove = tried.at(-1) ?? (step.uci ? { uci: step.uci } : null);
+  const beforeFen = trying ? (tried.at(-2)?.fen ?? step.fen) : steps[ply - 1]?.fen;
+  let label: Label | null = !trying && step.mine ? step.label : null;
+  if (!label && lastMove && beforeFen && (trying || (step.mine && live)) && current.win !== null && previousWin !== null && engine.view?.done) {
+    const bestBefore = (trying && tried.length === 1) || !trying ? (steps[trying ? ply : ply - 1].bestUci ?? engine.known(beforeFen)?.pv[0]) : engine.known(beforeFen)?.pv[0];
+    label = labelFor({
+      forced: new Chess(beforeFen).moves().length === 1,
+      best: bestBefore === lastMove.uci,
+      winLoss: moverLoss(previousWin, current.win, moverIsMe),
+    });
+  }
+  const badge: Badge | null =
+    label && lastMove
+      ? {
+          square: squares(lastMove.uci)[1],
+          symbol: SYMBOL[label],
+          color: label === "forced" ? "#8a94a3" : LABEL_BY_ID[label].color,
+          name: label === "forced" ? "Only move" : LABEL_BY_ID[label].name,
+        }
+      : null;
+
   const playBest = () => {
     if (!current.best) return;
     const [from, to] = squares(current.best);
@@ -186,6 +209,7 @@ export function GameReview({
               boardOrientation={orientation}
               arrows={arrows}
               squareStyles={squareStyles}
+              squareRenderer={badgeRenderer(badge, squareStyles)}
               canDragPiece={({ piece }) => piece.pieceType.startsWith(turn)}
               onPieceDrop={({ sourceSquare, targetSquare }) => (targetSquare ? play(sourceSquare, targetSquare) : false)}
               onPieceDrag={() => setSelected(null)}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { finalEval, parseInfo, soundOf } from "@/lib/uci";
+import { finalEval, labelFor, moverLoss, parseInfo, soundOf } from "@/lib/uci";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const BLACK_TO_MOVE = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
@@ -49,5 +49,23 @@ describe("soundOf", () => {
     expect(soundOf("Bxf7+")).toBe("check");
     expect(soundOf("Qh7#")).toBe("check");
     expect(soundOf("O-O")).toBe("move");
+  });
+});
+
+describe("labelFor and moverLoss", () => {
+  it("labels by the classifier's rules", () => {
+    expect(labelFor({ forced: true, best: false, winLoss: 50 })).toBe("forced");
+    expect(labelFor({ forced: false, best: true, winLoss: 0 })).toBe("best");
+    expect(labelFor({ forced: false, best: false, winLoss: 30 })).toBe("blunder");
+    expect(labelFor({ forced: false, best: false, winLoss: 25 })).toBe("mistake");
+    expect(labelFor({ forced: false, best: false, winLoss: 10 })).toBe("inaccuracy");
+    expect(labelFor({ forced: false, best: false, winLoss: 5 })).toBe("good");
+    expect(labelFor({ forced: false, best: false, winLoss: 1.9 })).toBe("excellent");
+  });
+
+  it("measures the loss from the mover's side, never below zero", () => {
+    expect(moverLoss(60, 25, true)).toBe(35);
+    expect(moverLoss(60, 25, false)).toBe(0); // their move lowered your chance: good for them
+    expect(moverLoss(25, 60, false)).toBe(35); // their move raised your chance: they lost 35
   });
 });
