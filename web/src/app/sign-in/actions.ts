@@ -47,6 +47,38 @@ export async function signOut(): Promise<void> {
   redirect("/sign-in");
 }
 
+export type ResetState = { ok?: boolean; error?: string; email?: string } | undefined;
+
+/** "Forgot password?": ask the API to email a reset link. Same answer whether or not the email has an account. */
+export async function requestReset(_: ResetState, formData: FormData): Promise<ResetState> {
+  const email = String(formData.get("email") ?? "").trim().slice(0, 320);
+  if (!email) return { error: "Enter your email.", email };
+  try {
+    await apiFetch("/api/v1/auth/password-reset", { method: "POST", body: { email } });
+  } catch (error) {
+    if (error instanceof ApiError && error.status < 500) return { error: sentence(error.message), email };
+    return { error: "The server is not reachable. Try again in a moment.", email };
+  }
+  return { ok: true, email };
+}
+
+/** Set the new password with the emailed token, then sign in again. */
+export async function confirmReset(_: ResetState, formData: FormData): Promise<ResetState> {
+  const token = String(formData.get("token") ?? "").slice(0, 200);
+  const password = String(formData.get("password") ?? "");
+  const repeat = String(formData.get("repeat") ?? "");
+  if (!token) return { error: "This link is incomplete: open the one from the email again." };
+  if (password !== repeat) return { error: "The two passwords don't match." };
+  try {
+    await apiFetch("/api/v1/auth/password-reset/confirm", { method: "POST", body: { token, password } });
+  } catch (error) {
+    if (error instanceof ApiError && error.status < 500) return { error: sentence(error.message) };
+    return { error: "The server is not reachable. Try again in a moment." };
+  }
+  await endSession(); // every session was ended by the reset, this browser's too
+  redirect("/sign-in?reset=done");
+}
+
 function sentence(text: string): string {
   const trimmed = text.trim();
   return trimmed.charAt(0).toUpperCase() + trimmed.slice(1) + (/[.!?]$/.test(trimmed) ? "" : ".");

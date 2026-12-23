@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from chess_analytics.config import Settings
 from chess_analytics.services.accounts import authenticate
+from chess_analytics.services.mail import Mailer, SmtpMailer
 from chess_analytics.storage.models.app import User
 
 
@@ -36,7 +37,13 @@ def get_session(
         yield session
 
 
+def get_mailer(settings: Annotated[Settings, Depends(get_app_settings)]) -> Mailer:
+    """How the API sends email (ADR-051); tests override this with a fake."""
+    return SmtpMailer(settings)
+
+
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
+MailerDep = Annotated[Mailer, Depends(get_mailer)]
 EngineDep = Annotated[Engine, Depends(get_engine)]
 SessionFactoryDep = Annotated[sessionmaker[Session], Depends(get_session_factory)]
 SessionDep = Annotated[Session, Depends(get_session)]

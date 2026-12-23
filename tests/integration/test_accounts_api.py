@@ -9,9 +9,10 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from chess_analytics.api.app import create_app
-from chess_analytics.api.dependencies import get_session_factory
+from chess_analytics.api.dependencies import get_mailer, get_session_factory
 from chess_analytics.services import accounts
 from chess_analytics.services.accounts import token_hash
+from chess_analytics.services.mail import Email
 from chess_analytics.storage.models.app import User, UserSession
 from chess_analytics.storage.models.ops import Job
 
@@ -207,3 +208,109 @@ def test_the_block_ends_when_the_failures_leave_the_window(session_factory) -> N
     assert attempt(PASSWORD, 10) == "blocked 300s"  # open at minute 15, when the first expires
     assert attempt(PASSWORD, 14.9) == "blocked 6s"
     assert attempt(PASSWORD, 15) == "ok"
+
+
+# ---------------------------------------------------- password reset (ADR-051) ---
+
+
+class FakeMailer:
+    def __init__(self) -> None:
+        self.sent: list[Email] = []
+
+    def send(self, email: Email) -> None:
+        self.sent.append(email)
+
+
+@pytest.fixture
+def mailer() -> FakeMailer:
+    return FakeMailer()
+
+
+@pytest.fixture
+def reset_api(make_settings, session_factory, mailer) -> Iterator[TestClient]:
+    settings = make_settings(login_max_failures=2, web_url="http://web.test")
+    app = create_app(settings)
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
+    app.dependency_overrides[get_mailer] = lambda: mailer
+    with TestClient(app) as client:
+        yield client
+
+
+def ask_reset(api: TestClient, email: str = "me@example.test"):
+    return api.post("/api/v1/auth/password-reset", json={"email": email})
+
+
+def token_from(email: Email) -> str:
+    return email.text.split("reset-password?token=")[1].split()[0]
+
+
+def test_password_reset_sets_a_new_password_once_and_signs_out_everywhere(reset_api, mailer):
+    old_token = register(reset_api).json()["token"]
+
+    response = ask_reset(reset_api, "ME@example.test")
+    assert response.status_code == 202
+    [sent] = mailer.sent
+    assert sent.to == "me@example.test" and "http://web.test/reset-password?token=" in sent.text
+    token = token_from(sent)
+
+    new = {"token": token, "password": "a brand new password"}
+    assert reset_api.post("/api/v1/auth/password-reset/confirm", json=new).status_code == 204
+    assert reset_api.get("/api/v1/me", headers=bearer(old_token)).status_code == 401
+    assert login(reset_api).status_code == 401  # the old password
+    assert login(reset_api, password="a brand new password").status_code == 200
+    again = reset_api.post("/api/v1/auth/password-reset/confirm", json=new)
+    assert again.status_code == 400  # works once
+
+
+def test_password_reset_never_reveals_whether_an_email_has_an_account(reset_api, mailer):
+    register(reset_api)
+    known, unknown = ask_reset(reset_api), ask_reset(reset_api, "nobody@example.test")
+    assert known.status_code == unknown.status_code == 202
+    assert known.json() == unknown.json()
+    assert [e.to for e in mailer.sent] == ["me@example.test"]
+
+
+def test_password_reset_requests_are_limited_per_hour(reset_api, mailer):
+    register(reset_api)
+    for _ in range(4):
+        assert ask_reset(reset_api).status_code == 202
+    assert len(mailer.sent) == 3  # CHESS_PASSWORD_RESET_MAX_PER_HOUR
+
+
+def test_password_reset_lifts_the_sign_in_limit(reset_api, mailer):
+    register(reset_api)
+    for _ in range(2):
+        login(reset_api, password="w" * 12)
+    assert login(reset_api).status_code == 429
+    ask_reset(reset_api)
+    confirm = {"token": token_from(mailer.sent[0]), "password": "a brand new password"}
+    assert reset_api.post("/api/v1/auth/password-reset/confirm", json=confirm).status_code == 204
+    assert login(reset_api, password="a brand new password").status_code == 200
+
+
+def test_password_reset_rejects_bad_tokens_and_short_passwords(reset_api, mailer):
+    register(reset_api)
+    ask_reset(reset_api)
+    token = token_from(mailer.sent[0])
+    confirm = "/api/v1/auth/password-reset/confirm"
+    short = reset_api.post(confirm, json={"token": token, "password": "short"})
+    wrong = reset_api.post(confirm, json={"token": "x" * 43, "password": "a brand new password"})
+    assert short.status_code == 422
+    assert wrong.status_code == 400
+    assert wrong.json()["detail"].startswith("this reset link is invalid or has expired")
+
+
+def test_a_reset_link_expires(session_factory) -> None:
+    accounts.register(session_factory, email="me@example.test", password=PASSWORD, session_days=1)
+    start = datetime.now(UTC)
+    link = accounts.request_password_reset(
+        session_factory, email="me@example.test", minutes=30, max_per_hour=3, now=start
+    )
+    assert link is not None
+    with pytest.raises(accounts.InvalidResetError):
+        accounts.reset_password(
+            session_factory,
+            token=link.token,
+            password="a brand new password",
+            now=start + timedelta(minutes=30),
+        )

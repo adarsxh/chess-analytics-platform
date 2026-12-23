@@ -18,6 +18,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The in-browser Stockfish, copied from node_modules (scripts/copy-engine.mjs).
+    "public/engine/**",
   ]),
 ]);
 

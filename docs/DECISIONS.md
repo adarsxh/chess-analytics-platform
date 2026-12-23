@@ -1733,3 +1733,38 @@ background. You want an evaluation bar and the best move for any position, live.
 - (−) The lite network is weaker than the server's Stockfish and searches less deep, so a
   tried position's numbers can differ a little from the stored ones next to it.
 - (−) It uses the visitor's CPU while thinking (about a second per position).
+
+## ADR-051: Password reset by emailed one-time link, over SMTP
+
+- **Status:** Accepted · **Date:** 2026-12-24
+
+### Context
+A forgotten password meant a lost account. Nothing in the project sent email yet, and
+local development and CI must not send real email (or call outside services).
+
+### Decision
+- **Flow:** `POST /auth/password-reset {email}` always answers `202` with the same text; if
+  an account has the email (and it asked for fewer than 3 links in the last hour), the API
+  creates a random 256-bit token, stores only its SHA-256 in `app.password_resets` with a
+  30-minute expiry, and emails `CHESS_WEB_URL/reset-password?token=…` **after** the
+  response (a background task), so neither the answer nor its timing reveals whether the
+  email has an account. `POST /auth/password-reset/confirm {token, password}` sets the
+  password once (the row is locked, then marked used), **signs out every session** and
+  lifts the sign-in limit (ADR-049) for that email.
+- **Email over SMTP** (`services/mail.py`, `CHESS_SMTP_*`), so any provider works when
+  deployed. Locally, compose runs **Mailpit**, which catches every email (inbox at
+  http://localhost:8025). No SMTP host configured: the email is skipped and logged as such
+  (never the link). Tests use a fake mailer.
+- **Web:** *Forgot password?* on the sign-in page, `/forgot-password` and
+  `/reset-password` (public; the reset page sends no Referer, the token being in its URL).
+
+### Alternatives
+- **A provider's HTTP API now:** an account and API key before anything works locally.
+- **Logging the link:** not usable by anyone else.
+- **A code to type instead of a link:** shorter-lived but more friction; links are standard.
+
+### Consequences
+- (+) Works locally with no account anywhere; a real provider is configuration only.
+- (−) Whoever controls your inbox controls your account (as on most sites).
+- (−) Deployment needs a sending domain set up with the provider (SPF/DKIM) or emails land
+  in spam.

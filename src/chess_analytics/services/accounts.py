@@ -147,6 +147,70 @@ def login(
     return signed_in
 
 
+@dataclass(frozen=True, slots=True)
+class ResetLink:
+    email: str  # the account's address, as stored
+    token: str  # goes in the link only; never stored or logged
+
+
+def request_password_reset(
+    session_factory: sessionmaker[Session],
+    *,
+    email: str,
+    minutes: int,
+    max_per_hour: int,
+    now: datetime | None = None,
+) -> ResetLink | None:
+    """A one-time reset token for the account with this email (ADR-051), or None: no such
+    account, or `max_per_hour` links already asked for. The caller answers the same either
+    way, so the answer never reveals whether an email has an account."""
+    now = now or datetime.now(UTC)
+    with session_factory.begin() as session:
+        users = UserRepository(session)
+        user = users.by_email(email.strip())
+        if user is None:
+            return None
+        if users.resets_since(user, now - timedelta(hours=1)) >= max_per_hour:
+            log.warning("password_reset_limited", user_id=user.id)
+            return None
+        token = secrets.token_urlsafe(32)
+        users.add_reset(
+            user, token_hash=token_hash(token), expires_at=now + timedelta(minutes=minutes)
+        )
+        link, user_id = ResetLink(email=user.email, token=token), user.id
+    log.info("password_reset_requested", user_id=user_id)
+    return link
+
+
+class InvalidResetError(AccountError):
+    pass
+
+
+def reset_password(
+    session_factory: sessionmaker[Session],
+    *,
+    token: str,
+    password: str,
+    now: datetime | None = None,
+) -> None:
+    """Set a new password with a reset token: once, before it expires. Signs the user out
+    everywhere (a stolen session ends too) and lifts the sign-in limit for their email."""
+    validate_password(password)
+    now = now or datetime.now(UTC)
+    with session_factory.begin() as session:
+        users = UserRepository(session)
+        reset = users.reset_for_token(token_hash(token))
+        user = users.user(reset.user_id) if reset else None
+        if reset is None or user is None or reset.used_at is not None or reset.expires_at <= now:
+            raise InvalidResetError("this reset link is invalid or has expired: ask for a new one")
+        reset.used_at = now
+        user.password_hash = _hasher.hash(password)
+        users.remove_all_sessions(user)
+        users.clear_failures(user.email.strip().lower())
+        user_id = user.id
+    log.info("password_reset", user_id=user_id)
+
+
 def logout(session: Session, token: str) -> None:
     UserRepository(session).remove_session(token_hash(token))
 
