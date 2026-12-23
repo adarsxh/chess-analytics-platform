@@ -1,9 +1,10 @@
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Maximize2 } from "lucide-react";
 import Link from "next/link";
 
 import { ChessBoard } from "@/components/chess-board";
 import { AnalyseGame } from "@/components/games/analyse-game";
 import { MoveSheet } from "@/components/moves/move-sheet";
+import { Button } from "@/components/ui/button";
 import { currentUser, getAnalysis, getGame } from "@/lib/dal";
 import { dayMonthYear, percent } from "@/lib/format";
 import { notableMoves } from "@/lib/games";
@@ -14,7 +15,7 @@ const RESULT = { win: "Won", loss: "Lost", draw: "Draw" } as const;
 
 /**
  * One game in a side panel: result, opening, both accuracies, the final position, and your
- * Great moves and errors; each opens in the move panel. Phase 30 adds the full game page.
+ * Great moves and errors; each opens in the move panel. "Open full game" goes to the game page.
  */
 export async function GamePanel({
   gameId,
@@ -52,6 +53,9 @@ export async function GamePanel({
       description={`${game.time_class} ${game.time_control} · ${dayMonthYear(game.end_time.slice(0, 10))} · you played ${mine}${game.opening_name ? ` · ${game.opening_name}` : ""}`}
       closeHref={closeHref}
     >
+      <Button size="sm" className="self-start" render={<Link href={`/games/${game.game_id}${notable[0] ? `?ply=${notable[0].ply}` : ""}`} />}>
+        <Maximize2 aria-hidden="true" /> Open full game
+      </Button>
       <ChessBoard id="game-panel" position={game.final_fen} boardOrientation={mine} allowDragging={false} />
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Fact term="Your accuracy" value={analysed ? percent(analysis.accuracy[mine]) : "–"} />
