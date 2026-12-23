@@ -1658,3 +1658,37 @@ a second image and container, and CI steps for both.
   close that gap.
 - (−) A few dashboard extras aren't ported: the opponent's move labels on the game page
   (by choice: the app judges your play) and following a sync until it finishes.
+
+## ADR-049: A limit on wrong passwords per email
+
+- **Status:** Accepted · **Date:** 2026-12-23
+
+### Context
+Sign-in accepted unlimited attempts: anyone could guess passwords for an email at the
+speed of argon2 (ADR-039). The browser never calls the API: the web app's server does, so
+the API sees the web server's address, not the visitor's.
+
+### Decision
+- **Per email, in Postgres** (`app.login_failures`): each wrong password is a row. With
+  `CHESS_LOGIN_MAX_FAILURES` (5) rows within `CHESS_LOGIN_WINDOW_MINUTES` (15), sign-in
+  for that email answers **429** with `Retry-After` (when enough failures leave the
+  window) and "try again in N minutes", even with the right password.
+- **Unknown emails count the same**, so a 429 never reveals whether an account exists.
+- While blocked, the password isn't checked and the attempt isn't recorded: no argon2
+  work for an attacker's guesses, and the block can't be extended by more guesses.
+- A **transaction-scoped advisory lock per email** serialises its attempts, so parallel
+  guesses can't slip past the count together.
+- A successful sign-in clears its email's failures; every failure deletes rows older than
+  the window, so the table stays small.
+
+### Alternatives
+- **Also per visitor IP:** needs the web app to forward the visitor's address in a header
+  the API trusts; better done by the deployment's proxy (V5 deploy).
+- **In memory:** lost on restart and not shared between API copies.
+- **Lock the account until a reset:** stronger, but anyone could lock anyone out for good.
+
+### Consequences
+- (+) At most 5 guesses per email per 15 minutes (about 480 a day), across every API copy.
+- (−) Someone who knows your email can block your sign-in for 15 minutes by guessing; an
+  existing session (30 days) isn't affected.
+- (−) Spreading guesses over many emails isn't limited: per-IP limits at the proxy will.

@@ -1,7 +1,7 @@
 """Accounts over HTTP (ADR-039): register, sign in and out, sessions, linked players."""
 
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from chess_analytics.api.app import create_app
 from chess_analytics.api.dependencies import get_session_factory
+from chess_analytics.services import accounts
 from chess_analytics.services.accounts import token_hash
 from chess_analytics.storage.models.app import User, UserSession
 from chess_analytics.storage.models.ops import Job
@@ -133,3 +134,76 @@ def test_users_see_only_their_own_links(api) -> None:
 
     assert api.get("/api/v1/me", headers=theirs).json()["players"] == []
     assert api.delete("/api/v1/me/players/lichess/abc", headers=theirs).status_code == 404
+
+
+# ------------------------------------------------------- sign-in limit (ADR-049) ---
+
+
+@pytest.fixture
+def limited_api(make_settings, session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
+    app = create_app(make_settings(login_max_failures=3, login_window_minutes=15))
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
+    with TestClient(app) as client:
+        yield client
+
+
+def login(api: TestClient, email: str = "me@example.test", password: str = PASSWORD):
+    return api.post("/api/v1/auth/login", json={"email": email, "password": password})
+
+
+def test_too_many_wrong_passwords_block_the_email(limited_api) -> None:
+    register(limited_api)
+    assert [login(limited_api, password="w" * 12).status_code for _ in range(3)] == [401] * 3
+
+    blocked = login(limited_api, email="ME@Example.test")  # the right password, any case
+    assert blocked.status_code == 429
+    assert 0 < int(blocked.headers["Retry-After"]) <= 15 * 60
+    assert blocked.json()["detail"].startswith("too many failed sign-ins for this email")
+    # Other emails aren't affected.
+    register(limited_api, email="other@example.test")
+    assert login(limited_api, email="other@example.test").status_code == 200
+
+
+def test_unknown_emails_are_limited_the_same_way(limited_api) -> None:
+    # Otherwise a 429 for some emails and not others would reveal which have accounts.
+    for _ in range(3):
+        assert login(limited_api, email="nobody@example.test").status_code == 401
+    assert login(limited_api, email="nobody@example.test").status_code == 429
+
+
+def test_a_successful_sign_in_clears_the_failures(limited_api) -> None:
+    register(limited_api)
+    for _ in range(2):
+        login(limited_api, password="w" * 12)
+    assert login(limited_api).status_code == 200
+    for _ in range(2):
+        assert login(limited_api, password="w" * 12).status_code == 401
+    assert login(limited_api).status_code == 200
+
+
+def test_the_block_ends_when_the_failures_leave_the_window(session_factory) -> None:
+    limit = accounts.LoginLimit(max_failures=2, window=timedelta(minutes=15))
+    start = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+
+    def attempt(password: str, minutes: float) -> str:
+        try:
+            accounts.login(
+                session_factory,
+                email="me@example.test",
+                password=password,
+                session_days=1,
+                limit=limit,
+                now=start + timedelta(minutes=minutes),
+            )
+        except accounts.TooManyFailuresError as exc:
+            return f"blocked {exc.retry_after_seconds}s"
+        except accounts.InvalidCredentialsError:
+            return "wrong"
+        return "ok"
+
+    accounts.register(session_factory, email="me@example.test", password=PASSWORD, session_days=1)
+    assert attempt("w" * 12, 0) == "wrong"
+    assert attempt("w" * 12, 5) == "wrong"
+    assert attempt(PASSWORD, 10) == "blocked 300s"  # open at minute 15, when the first expires
+    assert attempt(PASSWORD, 14.9) == "blocked 6s"
+    assert attempt(PASSWORD, 15) == "ok"

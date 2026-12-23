@@ -64,7 +64,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sign in */
+        /** Sign in (429 + Retry-After after too many wrong passwords, ADR-049) */
         post: operations["login_api_v1_auth_login_post"];
         delete?: never;
         options?: never;
