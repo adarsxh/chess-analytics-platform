@@ -17,7 +17,7 @@ Concurrency rules, enforced in SQL rather than in Python:
 """
 
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, select, text, update
@@ -58,6 +58,7 @@ class JobRepository:
         dedup_key: str | None = None,
         priority: int = PRIORITY_ON_DEMAND,
         max_attempts: int = 3,
+        requested_by: int | None = None,
     ) -> tuple[Job, bool]:
         """Queue a job. Returns (job, created). With a dedup_key, an already queued or
         running job for the same key is returned instead of creating a duplicate; if it
@@ -71,6 +72,7 @@ class JobRepository:
                 dedup_key=dedup_key,
                 priority=priority,
                 max_attempts=max_attempts,
+                requested_by_user_id=requested_by,
             )
             .on_conflict_do_nothing(
                 # Matches the partial unique index uq_jobs_dedup_key_active exactly
@@ -89,7 +91,7 @@ class JobRepository:
         )
         if existing is None:  # it finished between our INSERT and SELECT: try once more
             return self.enqueue(job_type, payload, dedup_key=dedup_key, priority=priority,
-                                max_attempts=max_attempts)  # fmt: skip
+                                max_attempts=max_attempts, requested_by=requested_by)  # fmt: skip
         # In SQL, not on the loaded object: a worker may claim the job at any moment, and
         # only a job that is still queued (and lower priority) may be moved up.
         moved_up = self._session.execute(
@@ -104,14 +106,23 @@ class JobRepository:
 
     # ----------------------------------------------------- cancel, inspect ---
 
-    def cancel_queued(self, dedup_keys: Sequence[str], *, priority: int | None = None) -> int:
-        """Cancel the queued jobs with these keys (only those at `priority`, if given).
-        Running jobs are left to finish. Returns how many were cancelled."""
+    def cancel_queued(
+        self,
+        dedup_keys: Sequence[str],
+        *,
+        priority: int | None = None,
+        requested_by: int | None = None,
+    ) -> int:
+        """Cancel the queued jobs with these keys (only those at `priority`, and only those
+        `requested_by` this user, if given). Running jobs are left to finish. Returns how
+        many were cancelled."""
         if not dedup_keys:
             return 0
         conditions = [Job.status == "queued", Job.dedup_key.in_(dedup_keys)]
         if priority is not None:
             conditions.append(Job.priority == priority)
+        if requested_by is not None:
+            conditions.append(Job.requested_by_user_id == requested_by)
         return self._session.execute(
             update(Job)
             .where(*conditions)
@@ -130,6 +141,24 @@ class JobRepository:
             )
             counts.update({status: count for status, count in rows})
         return counts
+
+    def requested_since(
+        self, user_id: int, job_type: str, since: datetime, *, priority: int | None = None
+    ) -> list[datetime]:
+        """When this user's jobs of this type (at `priority`, if given) created after
+        `since` were created, oldest first: what the per-user limits count (ADR-052)."""
+        conditions = [
+            Job.requested_by_user_id == user_id,
+            Job.job_type == job_type,
+            Job.created_at > since,
+        ]
+        if priority is not None:
+            conditions.append(Job.priority == priority)
+        return list(
+            self._session.scalars(
+                select(Job.created_at).where(*conditions).order_by(Job.created_at)
+            )
+        )
 
     # ------------------------------------------------------------------ claim ---
 

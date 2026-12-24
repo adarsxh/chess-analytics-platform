@@ -149,7 +149,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Link a chess account */
+        /**
+         * Link a chess account (409 past the per-user maximum)
+         * @description At most `CHESS_MAX_LINKED_PLAYERS` per user (409 past it, ADR-052): each one is
+         *     synced every day.
+         */
         post: operations["link_player_api_v1_me_players_post"];
         delete?: never;
         options?: never;
@@ -184,7 +188,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Queue a sync of the player's games
+         * Queue a sync of the player's games (429 past the daily limit, ADR-052)
          * @description Returns immediately with a job; poll `GET /api/v1/jobs/{job_id}` for progress.
          *     Requesting a sync that is already queued or running returns that job (`created: false`).
          */
@@ -240,15 +244,16 @@ export interface paths {
         get: operations["get_player_analysis_api_v1_players__username__analysis_get"];
         put?: never;
         /**
-         * Queue an analysis of all the player's games
+         * Queue an analysis of all the player's games (429 past the daily limit)
          * @description "Analyse all" (ADR-028): a worker queues an analysis of every game not yet analysed
          *     by its engine config, behind all other work. Follow it with `GET` on this URL.
          */
         post: operations["request_player_analysis_api_v1_players__username__analysis_post"];
         /**
-         * Stop an "Analyse all": cancel its queued game analyses
-         * @description Running analyses finish; analyses of single games and the latest games after a sync
-         *     are kept. Pressing "Analyse all" again resumes: analysed games are skipped.
+         * Stop your "Analyse all": cancel its queued game analyses
+         * @description Only the analyses *you* asked for are cancelled (ADR-052). Running analyses finish;
+         *     analyses of single games and the latest games after a sync are kept. Pressing
+         *     "Analyse all" again resumes: analysed games are skipped.
          */
         delete: operations["cancel_player_analysis_api_v1_players__username__analysis_delete"];
         options?: never;
@@ -689,7 +694,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Status of a background job */
+        /**
+         * Status of a job you started
+         * @description Only the user who started a job sees it (ADR-052); for anyone else it doesn't exist,
+         *     so job ids can't be used to find out what others look up.
+         */
         get: operations["get_job_api_v1_jobs__job_id__get"];
         put?: never;
         post?: never;
@@ -727,7 +736,7 @@ export interface paths {
         get: operations["get_game_analysis_api_v1_games__game_id__analysis_get"];
         put?: never;
         /**
-         * Queue an engine analysis of the game
+         * Queue an engine analysis of the game (429 past the daily limit, ADR-052)
          * @description Returns immediately with a job; poll `GET /api/v1/jobs/{job_id}`, then read
          *     `GET /api/v1/games/{game_id}/analysis`. An analysis already queued or running is
          *     returned instead (`created: false`) and, if it was background work, moved ahead.

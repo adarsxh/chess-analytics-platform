@@ -41,7 +41,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, settings.log_format)
 
-    app = FastAPI(title="Chess Analytics API", version=__version__, lifespan=lifespan)
+    # No interactive docs or schema in production: no need to map the API for strangers.
+    docs = settings.env != "production"
+    app = FastAPI(
+        title="Chess Analytics API",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+    )
     app.state.settings = settings
     app.include_router(health.router)  # unversioned: infrastructure checks, not clients
     app.include_router(accounts.auth_router, prefix=API_V1)  # open: how you get a token

@@ -32,6 +32,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from chess_analytics.classification import moves as classifier
 from chess_analytics.engine.base import Engine, EngineResult
 from chess_analytics.engine.game import evaluate_game
+from chess_analytics.services.quotas import Quota, enforce
+from chess_analytics.storage.models.app import User
 from chess_analytics.storage.repositories.analysis import (
     AnalysisRepository,
     ClassificationRow,
@@ -141,17 +143,28 @@ def latest_games_needing_analysis(
 
 
 def request_analysis(
-    session_factory: sessionmaker[Session], game_id: int, *, priority: int = PRIORITY_ON_DEMAND
+    session_factory: sessionmaker[Session],
+    game_id: int,
+    *,
+    priority: int = PRIORITY_ON_DEMAND,
+    requested_by: int | None = None,
+    per_day: int | None = None,
 ) -> tuple[int, bool]:
     """Queue an analysis of one game. Returns (job_id, created).
 
     Deduplicated per game: if one is already queued or running, that job is returned
-    (and, if it was queued as background work, moved up to `priority`).
+    (and, if it was queued as background work, moved up to `priority`). With `per_day`,
+    a new analysis counts toward the user's limit (QuotaExceededError).
     """
     with session_factory.begin() as session:
         if not AnalysisRepository(session).game_exists(game_id):
             raise GameNotFoundError(f"game {game_id} not found")
-        return _enqueue(JobRepository(session), game_id, priority)
+        jobs = JobRepository(session)
+        job_id, created = _enqueue(jobs, game_id, priority, requested_by=requested_by)
+        if created and requested_by is not None and per_day is not None:
+            quota = Quota(requested_by, ANALYSE_JOB_TYPE, per_day, "game analyses", priority)
+            enforce(jobs, quota)
+        return job_id, created
 
 
 def queue_latest_for_analysis(
@@ -190,48 +203,79 @@ class AnalysisProgress:
 
 
 def request_analyse_all(
-    session_factory: sessionmaker[Session], *, platform: str, username: str
+    session_factory: sessionmaker[Session],
+    *,
+    platform: str,
+    username: str,
+    requested_by: int | None = None,
+    per_day: int | None = None,
 ) -> tuple[int, bool] | None:
     """Queue the `analyse_player` job ("Analyse all"). Returns (job_id, created), or None
     if the player is unknown. Deduplicated per player like a sync. It runs ahead of other
-    work (it only queues jobs, in about a second), so progress shows the backlog at once."""
+    work (it only queues jobs, in about a second), so progress shows the backlog at once.
+    The requester is kept in the payload too: the game analyses it queues are theirs, so
+    only they can stop them (ADR-052)."""
     with session_factory.begin() as session:
         if GameQueries(session).find_player(platform=platform, username=username) is None:
             return None
-        job, created = JobRepository(session).enqueue(
+        jobs = JobRepository(session)
+        job, created = jobs.enqueue(
             ANALYSE_PLAYER_JOB_TYPE,
-            {"platform": platform, "username": username},
+            {"platform": platform, "username": username}
+            | ({} if requested_by is None else {"requested_by": requested_by}),
             dedup_key=_analyse_all_key(platform, username),
+            requested_by=requested_by,
         )
+        if created and requested_by is not None and per_day is not None:
+            enforce(
+                jobs,
+                Quota(requested_by, ANALYSE_PLAYER_JOB_TYPE, per_day, '"Analyse all" requests'),
+            )
         return job.id, created
 
 
 def queue_all_for_analysis(
-    *, platform: str, username: str, engine: Engine, session_factory: sessionmaker[Session]
+    *,
+    platform: str,
+    username: str,
+    engine: Engine,
+    session_factory: sessionmaker[Session],
+    max_games: int | None = None,
+    requested_by: int | None = None,
 ) -> list[int] | None:
     """Run by the worker for `analyse_player`: queue a bulk `analyse_game` job for every
-    game of the player this engine's config hasn't analysed, newest first. Games already
-    queued keep their job (and its higher priority). None if the player is unknown."""
+    game of the player this engine's config hasn't analysed (the newest `max_games`, if
+    given), newest first, on behalf of `requested_by`. Games already queued keep their job
+    (and its higher priority). None if the player is unknown."""
     with session_factory.begin() as session:
         player = GameQueries(session).find_player(platform=platform, username=username)
         if player is None:
             return None
         player_id = player.id  # the row expires when the transaction commits
+        if requested_by is not None and session.get(User, requested_by) is None:
+            requested_by = None  # the account was deleted since: the work becomes the system's
         repo = AnalysisRepository(session)
         config_id = repo.get_or_create_config(engine.identity, engine.settings).id
-        game_ids = repo.latest_games_needing_analysis(player_id, config_id=config_id, limit=None)
+        game_ids = repo.latest_games_needing_analysis(
+            player_id, config_id=config_id, limit=max_games
+        )
         jobs = JobRepository(session)
         for game_id in game_ids:
-            _enqueue(jobs, game_id, PRIORITY_BULK)
+            _enqueue(jobs, game_id, PRIORITY_BULK, requested_by=requested_by)
     log.info("bulk_analysis_queued", player_id=player_id, games=len(game_ids))
     return game_ids
 
 
 def cancel_analyse_all(
-    session_factory: sessionmaker[Session], *, platform: str, username: str
+    session_factory: sessionmaker[Session],
+    *,
+    platform: str,
+    username: str,
+    requested_by: int | None = None,
 ) -> int | None:
     """ "Stop": cancel the player's bulk analyses still queued, and an "Analyse all" not yet
-    expanded. Running analyses finish; on-demand and after-sync analyses are kept (they
+    expanded (only those `requested_by` this user, if given: one user can't stop another's,
+    ADR-052). Running analyses finish; on-demand and after-sync analyses are kept (they
     have another priority). Returns how many game analyses were withdrawn, or None if the
     player is unknown."""
     with session_factory.begin() as session:
@@ -240,10 +284,12 @@ def cancel_analyse_all(
             return None
         player_id = player.id
         jobs = JobRepository(session)
-        jobs.cancel_queued([_analyse_all_key(platform, username)])
+        jobs.cancel_queued([_analyse_all_key(platform, username)], requested_by=requested_by)
         game_ids = AnalysisRepository(session).player_game_ids(player_id)
         cancelled = jobs.cancel_queued(
-            [_analyse_key(game_id) for game_id in game_ids], priority=PRIORITY_BULK
+            [_analyse_key(game_id) for game_id in game_ids],
+            priority=PRIORITY_BULK,
+            requested_by=requested_by,
         )
     log.info("bulk_analysis_cancelled", player_id=player_id, games=cancelled)
     return cancelled
@@ -276,9 +322,15 @@ def _analyse_all_key(platform: str, username: str) -> str:
     return f"analyse_all:{platform}:{username.lower()}"
 
 
-def _enqueue(jobs: JobRepository, game_id: int, priority: int) -> tuple[int, bool]:
+def _enqueue(
+    jobs: JobRepository, game_id: int, priority: int, *, requested_by: int | None = None
+) -> tuple[int, bool]:
     job, created = jobs.enqueue(
-        ANALYSE_JOB_TYPE, {"game_id": game_id}, dedup_key=_analyse_key(game_id), priority=priority
+        ANALYSE_JOB_TYPE,
+        {"game_id": game_id},
+        dedup_key=_analyse_key(game_id),
+        priority=priority,
+        requested_by=requested_by,
     )
     return job.id, created
 

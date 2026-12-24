@@ -293,8 +293,9 @@ the stored second-best line (migration 0007).
 | dedup_key | text, nullable | e.g. `sync:chesscom:<username>`, `analyse:<game_id>` (ADR-025), `analyse_all:chesscom:<username>` (ADR-028) |
 | last_error | text, nullable | |
 | created_at, started_at, finished_at, updated_at | timestamptz | |
+| requested_by_user_id | bigint FK → app.users, nullable | Who started it (ADR-052): only they see or cancel it; counts toward their daily limits. NULL = the system's own work. `ON DELETE SET NULL` |
 
-Partial `UNIQUE (dedup_key) WHERE status IN ('queued','running')`; claim index
+Index `(requested_by_user_id, job_type, created_at)` for the limits. Partial `UNIQUE (dedup_key) WHERE status IN ('queued','running')`; claim index
 `(priority, run_after) WHERE status = 'queued'`; lease-recovery index `(locked_until) WHERE status = 'running'`;
 `CHECK (status <> 'running' OR locked_until IS NOT NULL)`: a running job always holds a lease.
 Enqueueing uses `INSERT … ON CONFLICT (dedup_key) WHERE status IN ('queued','running')`; the

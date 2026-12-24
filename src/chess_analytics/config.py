@@ -75,6 +75,14 @@ class Settings(BaseSettings):
     # Password reset (ADR-051): the emailed link's lifetime, and requests per account per hour.
     password_reset_minutes: int = Field(default=30, ge=5, le=1440)
     password_reset_max_per_hour: int = Field(default=3, ge=1, le=20)
+    # Per-user limits (ADR-052), over a rolling 24 hours: jobs a user starts (repeat
+    # requests for work already queued don't count), and how many accounts they can link.
+    quota_syncs_per_day: int = Field(default=30, ge=1)
+    quota_game_analyses_per_day: int = Field(default=100, ge=1)
+    quota_analyse_all_per_day: int = Field(default=3, ge=1)
+    # "Analyse all" queues at most this many games (newest first) per request.
+    analyse_all_max_games: int = Field(default=2000, ge=1)
+    max_linked_players: int = Field(default=20, ge=1)
     # Where the web app is, for links in emails.
     web_url: str = "http://localhost:3000"
 

@@ -7,7 +7,7 @@ replaced (Celery, a cloud queue) without breaking lineage.
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, Index, SmallInteger, func, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, SmallInteger, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from chess_analytics.storage.schema import OPS, Base, IdMixin, TimestampsMixin, one_of
@@ -50,6 +50,8 @@ class Job(IdMixin, TimestampsMixin, Base):
         ),
         # Recovery: "running jobs whose lease has expired".
         Index("ix_jobs_running_lease", "locked_until", postgresql_where=text("status = 'running'")),
+        # Per-user limits (ADR-052): "jobs this user started in the last 24 hours".
+        Index(None, "requested_by_user_id", "job_type", "created_at"),
         {"schema": OPS},
     )
 
@@ -66,6 +68,11 @@ class Job(IdMixin, TimestampsMixin, Base):
     last_error: Mapped[str | None]
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
+    # Who asked for it (ADR-052): only they may see or cancel it, and it counts toward their
+    # limits. NULL for the system's own work (daily sync, auto-analysis, enrichment).
+    requested_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("app.users.id", ondelete="SET NULL")
+    )
 
 
 class ScheduleRun(Base):

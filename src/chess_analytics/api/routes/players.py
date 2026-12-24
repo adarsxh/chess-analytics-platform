@@ -4,7 +4,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query, Response, status
 
-from chess_analytics.api.dependencies import SessionDep, SessionFactoryDep
+from chess_analytics.api.dependencies import (
+    CurrentUserDep,
+    SessionDep,
+    SessionFactoryDep,
+    SettingsDep,
+)
+from chess_analytics.api.errors import too_many
 from chess_analytics.api.schemas import (
     USERNAME_PATTERN,
     AnalyseAllCancelledResponse,
@@ -22,6 +28,7 @@ from chess_analytics.services.analyse import (
     cancel_analyse_all,
     request_analyse_all,
 )
+from chess_analytics.services.quotas import QuotaExceededError
 from chess_analytics.services.sync import request_sync
 from chess_analytics.storage.models.core import Player
 from chess_analytics.storage.repositories.jobs import JobRepository
@@ -37,10 +44,12 @@ PlatformParam = Annotated[Platform, Query()]
     "/{username}/sync",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=SyncRequestedResponse,
-    summary="Queue a sync of the player's games",
+    summary="Queue a sync of the player's games (429 past the daily limit, ADR-052)",
 )
 def request_player_sync(
     username: Username,
+    user: CurrentUserDep,
+    settings: SettingsDep,
     session_factory: SessionFactoryDep,
     session: SessionDep,
     response: Response,
@@ -48,7 +57,16 @@ def request_player_sync(
 ) -> SyncRequestedResponse:
     """Returns immediately with a job; poll `GET /api/v1/jobs/{job_id}` for progress.
     Requesting a sync that is already queued or running returns that job (`created: false`)."""
-    job_id, created = request_sync(session_factory, platform=platform, username=username)
+    try:
+        job_id, created = request_sync(
+            session_factory,
+            platform=platform,
+            username=username,
+            requested_by=user.id,
+            per_day=settings.quota_syncs_per_day,
+        )
+    except QuotaExceededError as exc:
+        raise too_many(exc) from exc
     job = JobRepository(session).get(job_id)
     assert job is not None
     response.headers["Location"] = f"/api/v1/jobs/{job_id}"
@@ -88,10 +106,12 @@ def list_player_games(
     "/{username}/analysis",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=AnalyseAllRequestedResponse,
-    summary="Queue an analysis of all the player's games",
+    summary="Queue an analysis of all the player's games (429 past the daily limit)",
 )
 def request_player_analysis(
     username: Username,
+    user: CurrentUserDep,
+    settings: SettingsDep,
     session_factory: SessionFactoryDep,
     session: SessionDep,
     response: Response,
@@ -99,7 +119,16 @@ def request_player_analysis(
 ) -> AnalyseAllRequestedResponse:
     """ "Analyse all" (ADR-028): a worker queues an analysis of every game not yet analysed
     by its engine config, behind all other work. Follow it with `GET` on this URL."""
-    requested = request_analyse_all(session_factory, platform=platform, username=username)
+    try:
+        requested = request_analyse_all(
+            session_factory,
+            platform=platform,
+            username=username,
+            requested_by=user.id,
+            per_day=settings.quota_analyse_all_per_day,
+        )
+    except QuotaExceededError as exc:
+        raise too_many(exc) from exc
     if requested is None:
         raise _player_not_found(username)
     job_id, created = requested
@@ -125,14 +154,20 @@ def get_player_analysis(
 @router.delete(
     "/{username}/analysis",
     response_model=AnalyseAllCancelledResponse,
-    summary='Stop an "Analyse all": cancel its queued game analyses',
+    summary='Stop your "Analyse all": cancel its queued game analyses',
 )
 def cancel_player_analysis(
-    username: Username, session_factory: SessionFactoryDep, platform: PlatformParam = "chesscom"
+    username: Username,
+    user: CurrentUserDep,
+    session_factory: SessionFactoryDep,
+    platform: PlatformParam = "chesscom",
 ) -> AnalyseAllCancelledResponse:
-    """Running analyses finish; analyses of single games and the latest games after a sync
-    are kept. Pressing "Analyse all" again resumes: analysed games are skipped."""
-    cancelled = cancel_analyse_all(session_factory, platform=platform, username=username)
+    """Only the analyses *you* asked for are cancelled (ADR-052). Running analyses finish;
+    analyses of single games and the latest games after a sync are kept. Pressing
+    "Analyse all" again resumes: analysed games are skipped."""
+    cancelled = cancel_analyse_all(
+        session_factory, platform=platform, username=username, requested_by=user.id
+    )
     if cancelled is None:
         raise _player_not_found(username)
     return AnalyseAllCancelledResponse(cancelled=cancelled)

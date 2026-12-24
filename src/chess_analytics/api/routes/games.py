@@ -7,7 +7,13 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Response, status
 
 from chess_analytics.analytics.accuracy import game_accuracy
-from chess_analytics.api.dependencies import SessionDep, SessionFactoryDep
+from chess_analytics.api.dependencies import (
+    CurrentUserDep,
+    SessionDep,
+    SessionFactoryDep,
+    SettingsDep,
+)
+from chess_analytics.api.errors import too_many
 from chess_analytics.api.schemas import (
     AnalysisRequestedResponse,
     GameAnalysisResponse,
@@ -16,6 +22,7 @@ from chess_analytics.api.schemas import (
 )
 from chess_analytics.services.analyse import GameNotFoundError, request_analysis
 from chess_analytics.services.explain import NothingToExplainError, explain_move
+from chess_analytics.services.quotas import QuotaExceededError
 from chess_analytics.storage.repositories.jobs import JobRepository
 from chess_analytics.storage.repositories.queries import GameQueries
 
@@ -34,19 +41,31 @@ def get_game(game_id: int, session: SessionDep, include_moves: bool = True) -> G
     "/{game_id}/analysis",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=AnalysisRequestedResponse,
-    summary="Queue an engine analysis of the game",
+    summary="Queue an engine analysis of the game (429 past the daily limit, ADR-052)",
 )
 def request_game_analysis(
-    game_id: int, session_factory: SessionFactoryDep, session: SessionDep, response: Response
+    game_id: int,
+    user: CurrentUserDep,
+    settings: SettingsDep,
+    session_factory: SessionFactoryDep,
+    session: SessionDep,
+    response: Response,
 ) -> AnalysisRequestedResponse:
     """Returns immediately with a job; poll `GET /api/v1/jobs/{job_id}`, then read
     `GET /api/v1/games/{game_id}/analysis`. An analysis already queued or running is
     returned instead (`created: false`) and, if it was background work, moved ahead.
     A game that is already analysed finishes almost at once (nothing to recompute)."""
     try:
-        job_id, created = request_analysis(session_factory, game_id)
+        job_id, created = request_analysis(
+            session_factory,
+            game_id,
+            requested_by=user.id,
+            per_day=settings.quota_game_analyses_per_day,
+        )
     except GameNotFoundError:
         raise _game_not_found(game_id) from None
+    except QuotaExceededError as exc:
+        raise too_many(exc) from exc
     job = JobRepository(session).get(job_id)
     assert job is not None
     response.headers["Location"] = f"/api/v1/jobs/{job_id}"
