@@ -20,11 +20,20 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, select, text, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
-from chess_analytics.storage.models.ops import ACTIVE_JOB_PREDICATE, ACTIVE_JOB_STATUSES, Job
+from chess_analytics.storage.models.ops import (
+    ACTIVE_JOB_PREDICATE,
+    ACTIVE_JOB_STATUSES,
+    SOURCE_JOB_TYPES,
+    Job,
+)
+
+# A claim that may take a platform API job holds this transaction-level advisory lock, so
+# two workers can't both see "none running on this platform" and both start one (ADR-053).
+CLAIM_LOCK_KEY = 0x6A6F6273  # "jobs"
 
 RETRY_BASE_SECONDS = 30  # retry delays: 30 s, 2 min, 8 min, ... (x4 per attempt)
 
@@ -163,10 +172,33 @@ class JobRepository:
     # ------------------------------------------------------------------ claim ---
 
     def claim(self, worker_id: str, *, lease: timedelta) -> Job | None:
-        """Take the next runnable job (lowest priority number, then oldest), or None."""
+        """Take the next runnable job (lowest priority number, then oldest), or None.
+        A job that calls a platform's API waits while another one for the same platform
+        is running (ADR-053). Workers never wait for each other: one that can't get the
+        claim lock at once just takes other work this time."""
+        may_take_source_job = self._session.scalar(
+            select(func.pg_try_advisory_xact_lock(CLAIM_LOCK_KEY))
+        )
+        running = aliased(Job)
+        busy_platform = (
+            select(running.id)
+            .where(
+                running.status == "running",
+                running.locked_until > func.now(),
+                running.job_type.in_(SOURCE_JOB_TYPES),
+                running.payload["platform"].astext == Job.payload["platform"].astext,
+            )
+            .exists()
+        )
         next_job = (
             select(Job.id)
-            .where(Job.status == "queued", Job.run_after <= func.now())
+            .where(
+                Job.status == "queued",
+                Job.run_after <= func.now(),
+                or_(Job.job_type.not_in(SOURCE_JOB_TYPES), ~busy_platform)
+                if may_take_source_job
+                else Job.job_type.not_in(SOURCE_JOB_TYPES),
+            )
             .order_by(Job.priority, Job.run_after, Job.id)
             .limit(1)
             .with_for_update(skip_locked=True)

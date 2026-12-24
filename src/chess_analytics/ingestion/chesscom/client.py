@@ -4,7 +4,9 @@ API reference: https://www.chess.com/news/view/published-data-api
 Facts verified against real responses in Phase 2 (DATA_MODEL.md, "Source facts"):
 - every game has a `uuid` → used as platform_game_id;
 - archive responses carry an ETag, and `If-None-Match` returns 304 when unchanged;
-- requests made one at a time are not rate-limited; parallel requests may get 429.
+- requests made one at a time are not rate-limited; parallel requests may get 429
+  (so the worker runs one Chess.com job at a time, ADR-053);
+- 301 = moved: follow it (only within api.chess.com); 410 = gone for good: never retry.
 
 Everything Chess.com-specific (URLs, JSON keys, status codes) stays in this module.
 """
@@ -22,6 +24,7 @@ from chess_analytics.config import Settings
 from chess_analytics.ingestion.base import (
     ArchiveFetchResult,
     ArchiveRef,
+    PlayerClosedError,
     PlayerNotFoundError,
     SourceError,
     SourceGame,
@@ -53,6 +56,7 @@ class ChessComClient:
         # The HTTP client is injected: production passes a real one (see from_settings),
         # tests pass one with a MockTransport. `sleep` is injectable so retry tests are instant.
         self._http = RetryingHttp(http, event="chesscom_request_retry", sleep=sleep)
+        self._host = http.base_url.host  # redirects are followed only within it
 
     @classmethod
     def from_settings(
@@ -67,6 +71,8 @@ class ChessComClient:
             headers={"User-Agent": settings.chesscom_user_agent, "Accept": "application/json"},
             timeout=settings.chesscom_timeout_seconds,
             transport=transport,
+            follow_redirects=True,  # Chess.com answers 301 for a URL that moved
+            max_redirects=3,
         )
         return cls(http, sleep=sleep)
 
@@ -83,7 +89,7 @@ class ChessComClient:
 
     def get_player(self, username: str) -> SourcePlayer:
         url = f"/player/{_path_username(username)}"
-        data = self._get_json(url, not_found=PlayerNotFoundError(username))
+        data = self._get_json(url, not_found=PlayerNotFoundError(username), gone=username)
         try:
             return SourcePlayer(
                 platform=PLATFORM,
@@ -95,15 +101,12 @@ class ChessComClient:
 
     def get_profile(self, username: str) -> SourceProfile:
         url = f"/player/{_path_username(username)}"
-        response = self._get(url)
-        if response.status_code == 410:  # "Gone" (closed accounts may answer it): like unknown
-            raise PlayerNotFoundError(username)
-        data = self._json(response, url, not_found=PlayerNotFoundError(username))
+        data = self._get_json(url, not_found=PlayerNotFoundError(username), gone=username)
         return SourceProfile(platform=PLATFORM, username=username, payload=data)
 
     def list_archives(self, username: str) -> list[ArchiveRef]:
         url = f"/player/{_path_username(username)}/games/archives"
-        data = self._get_json(url, not_found=PlayerNotFoundError(username))
+        data = self._get_json(url, not_found=PlayerNotFoundError(username), gone=username)
         try:
             refs = [ArchiveRef(month=_archive_month(u), url=u) for u in data["archives"]]
         except (KeyError, TypeError, ValueError) as exc:
@@ -117,6 +120,9 @@ class ChessComClient:
             # Some servers omit the ETag on 304; the one we sent is still current.
             new_etag = response.headers.get("etag", etag)
             return ArchiveFetchResult(archive=archive, http_status=304, etag=new_etag)
+        if response.status_code == 410:  # this month will never have data: nothing in it
+            log.warning("chesscom_archive_gone", url=archive.url)
+            return ArchiveFetchResult(archive=archive, http_status=410, etag=None)
 
         data = self._json(response, archive.url, not_found=None)
         try:
@@ -133,10 +139,19 @@ class ChessComClient:
     # ---------------------------------------------------------------- HTTP ---
 
     def _get(self, url: str, headers: dict[str, str] | None = None) -> httpx2.Response:
-        return self._http.get(url, headers=headers)
+        response = self._http.get(url, headers=headers)
+        if response.history and response.url.host != self._host:
+            raise SourceError(f"GET {url} redirected away from {self._host}: {response.url}")
+        return response
 
-    def _get_json(self, url: str, *, not_found: SourceError) -> dict[str, Any]:
-        return self._json(self._get(url), url, not_found=not_found)
+    def _get_json(
+        self, url: str, *, not_found: SourceError, gone: str | None = None
+    ) -> dict[str, Any]:
+        """JSON from `url`; 404 raises `not_found`, and 410 a PlayerClosedError for `gone`."""
+        response = self._get(url)
+        if response.status_code == 410 and gone is not None:
+            raise PlayerClosedError(gone)
+        return self._json(response, url, not_found=not_found)
 
     @staticmethod
     def _json(

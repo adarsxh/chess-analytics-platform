@@ -45,6 +45,7 @@ def run_daily_sync(
         players = session.execute(
             select(Player.platform, Player.username)
             .join(UserPlayer, UserPlayer.player_id == Player.id)
+            .where(Player.source_status == "active")  # not unknown or closed ones (ADR-053)
             .distinct()
             .order_by(Player.platform, Player.username)
         ).all()

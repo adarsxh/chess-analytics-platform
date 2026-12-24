@@ -17,6 +17,7 @@ Transaction boundaries, and why:
 from dataclasses import dataclass, field
 
 import structlog
+from sqlalchemy import func
 from sqlalchemy.orm import Session, sessionmaker
 
 from chess_analytics.ingestion.base import ArchiveFetchResult, GameSource, SourceError
@@ -27,6 +28,7 @@ from chess_analytics.storage.models.ops import Job
 from chess_analytics.storage.models.raw import IngestionRun
 from chess_analytics.storage.repositories.jobs import PRIORITY_ON_DEMAND, JobRepository
 from chess_analytics.storage.repositories.players import PlayerRepository
+from chess_analytics.storage.repositories.queries import GameQueries
 from chess_analytics.storage.repositories.raw import RawRepository
 
 log = structlog.get_logger(__name__)
@@ -212,3 +214,15 @@ def _copy_counters(summary: SyncSummary, run: IngestionRun) -> None:
     run.new_raw_versions = summary.new_raw_versions
     run.games_processed = summary.games_processed
     run.games_failed = summary.games_rejected
+
+
+def record_source_status(
+    session_factory: sessionmaker[Session], *, platform: str, username: str, status: str
+) -> None:
+    """Remember what the platform said about this account at a sync (ADR-053): `active`,
+    `not_found` (404) or `closed` (410). Only accounts already known are updated."""
+    with session_factory.begin() as session:
+        player = GameQueries(session).find_player(platform=platform, username=username)
+        if player is not None and player.source_status != status:
+            player.source_status = status
+            player.source_status_at = func.now()

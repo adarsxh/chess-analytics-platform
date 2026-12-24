@@ -32,6 +32,9 @@ from chess_analytics.storage.schema import (
 COLORS = ("white", "black")
 
 
+SOURCE_STATUSES = ("active", "not_found", "closed")
+
+
 class Player(IdMixin, TimestampsMixin, Base):
     """A chess identity on a platform (not an application user). Opponents included."""
 
@@ -51,6 +54,7 @@ class Player(IdMixin, TimestampsMixin, Base):
             postgresql_where=text("platform_uuid IS NULL"),
         ),
         CheckConstraint("country_code ~ '^[A-Z]{2}$'", name="country_code_two_letters"),
+        one_of("source_status", SOURCE_STATUSES),
         {"schema": CORE},
     )
 
@@ -62,6 +66,10 @@ class Player(IdMixin, TimestampsMixin, Base):
     # profile_checked_at means checked but none (closed account, no country set).
     country_code: Mapped[str | None]
     profile_checked_at: Mapped[datetime | None]
+    # What the platform said at the last sync (ADR-053): `not_found` (404) or `closed` (410)
+    # accounts are left out of the daily sync; a sync someone asks for checks again.
+    source_status: Mapped[str] = mapped_column(server_default="active")
+    source_status_at: Mapped[datetime | None]
 
 
 class TrackedPlayer(Base):

@@ -134,6 +134,8 @@ here; `core.players.profile_checked_at` records that they were checked.
 | username | text | Mutable; stored as received |
 | country_code | text, nullable | From the profile (ADR-033): ISO 3166-1 alpha-2 or Chess.com's own (`XE` England); self-declared. `CHECK ~ '^[A-Z]{2}$'` |
 | profile_checked_at | timestamptz, nullable | When the profile was last checked; NULL = not yet. Checked with NULL country = closed account or none set |
+| source_status | text, default `active` | What the platform said at the last sync (ADR-053): `active` \| `not_found` (404) \| `closed` (410). Only `active` accounts get the daily sync |
+| source_status_at | timestamptz, nullable | When `source_status` last changed |
 | created_at, updated_at | timestamptz | |
 
 `UNIQUE (platform, platform_uuid)`; index `(platform, lower(username))`; partial `UNIQUE (platform,

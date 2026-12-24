@@ -99,6 +99,33 @@ def test_claim_takes_highest_priority_then_oldest(jobs: JobRepository) -> None:
     assert jobs.claim("w1", lease=LEASE) is None  # queue empty
 
 
+def test_one_platform_api_job_at_a_time_per_platform(session: Session, jobs: JobRepository) -> None:
+    """ADR-053: Chess.com may refuse parallel requests, so a second Chess.com sync waits
+    while one runs; other platforms and engine work go ahead."""
+    first, _ = jobs.enqueue("sync_player", {"platform": "chesscom", "username": "a"})
+    jobs.enqueue("sync_player", {"platform": "chesscom", "username": "b"})
+    enrich, _ = jobs.enqueue("enrich_players", {"platform": "chesscom", "username": "a"})
+    lichess, _ = jobs.enqueue("sync_player", {"platform": "lichess", "username": "a"})
+    analysis, _ = jobs.enqueue("analyse_game", {"game_id": 1})
+
+    assert jobs.claim("w1", lease=LEASE).id == first.id
+    assert jobs.claim("w2", lease=LEASE).id == lichess.id  # Chess.com busy: skipped
+    assert jobs.claim("w3", lease=LEASE).id == analysis.id
+    assert jobs.claim("w4", lease=LEASE) is None  # both Chess.com jobs still waiting
+
+    jobs.complete(first.id, "w1")
+    assert jobs.claim("w1", lease=LEASE) is not None  # the next Chess.com job may start
+    assert enrich.id  # (one of the two waiting ones; order is priority, then age)
+
+
+def test_an_abandoned_platform_job_does_not_block(session: Session, jobs: JobRepository) -> None:
+    first, _ = jobs.enqueue("sync_player", {"platform": "chesscom", "username": "a"})
+    second, _ = jobs.enqueue("sync_player", {"platform": "chesscom", "username": "b"})
+    jobs.claim("w1", lease=LEASE)
+    expire_lease(session, first.id)  # its worker crashed
+    assert jobs.claim("w2", lease=LEASE).id == second.id
+
+
 def test_claim_marks_the_job_running_with_a_lease(session: Session, jobs: JobRepository) -> None:
     jobs.enqueue("sync_player", SYNC)
     claimed = jobs.claim("worker-a", lease=LEASE)
@@ -235,7 +262,7 @@ def test_a_worker_that_lost_its_lease_cannot_complete(
 def committed_jobs(migrated_engine: Engine) -> Iterator[list[int]]:
     """Two jobs committed for real, so separate connections can see them."""
     with Session(migrated_engine) as session, session.begin():
-        ids = [JobRepository(session).enqueue("sync_player", {"n": n})[0].id for n in (1, 2)]
+        ids = [JobRepository(session).enqueue("analyse_game", {"n": n})[0].id for n in (1, 2)]
     try:
         yield ids
     finally:
@@ -257,3 +284,25 @@ def test_concurrent_workers_never_claim_the_same_job(
         assert JobRepository(worker_b).claim("b", lease=LEASE) is None  # nothing else left
         worker_a.rollback()
         worker_b.rollback()
+
+
+def test_concurrent_workers_never_start_two_jobs_on_one_platform(migrated_engine: Engine) -> None:
+    """ADR-053, with real concurrency: while A's claim is still open, B neither waits nor
+    takes a second Chess.com sync."""
+    with Session(migrated_engine) as session, session.begin():
+        ids = [
+            JobRepository(session).enqueue("sync_player", {"platform": "chesscom", "n": n})[0].id
+            for n in (1, 2)
+        ]
+    try:
+        with Session(migrated_engine) as worker_a, Session(migrated_engine) as worker_b:
+            worker_b.execute(text("SET LOCAL lock_timeout = '2s'"))
+            assert JobRepository(worker_a).claim("a", lease=LEASE).id == ids[0]
+            assert JobRepository(worker_b).claim("b", lease=LEASE) is None
+            worker_a.commit()
+            worker_b.rollback()
+            assert JobRepository(worker_b).claim("b", lease=LEASE) is None  # A's still running
+            worker_b.rollback()
+    finally:
+        with migrated_engine.begin() as connection:
+            connection.execute(delete(Job).where(Job.id.in_(ids)))

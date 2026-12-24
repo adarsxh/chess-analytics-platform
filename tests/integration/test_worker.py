@@ -7,17 +7,18 @@ from contextlib import nullcontext
 from datetime import date, timedelta
 
 import pytest
-from sqlalchemy import Engine, delete, select
+from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from chess_analytics.engine.base import EngineError
-from chess_analytics.ingestion.base import ArchiveRef, SourceGame, SourcePlayer
+from chess_analytics.ingestion.base import ArchiveRef, PlayerClosedError, SourceGame, SourcePlayer
 from chess_analytics.services.sync import SyncSummary, request_sync
 from chess_analytics.storage.models.analysis import GameAnalysis
 from chess_analytics.storage.models.core import Player
 from chess_analytics.storage.models.ops import Job
 from chess_analytics.storage.models.raw import RawGame
 from chess_analytics.storage.repositories.jobs import JobRepository
+from chess_analytics.storage.repositories.players import PlayerRepository
 from chess_analytics.worker.handlers import (
     EngineHolder,
     PermanentJobError,
@@ -322,3 +323,33 @@ def test_after_a_sync_analysis_then_opponent_profiles_are_queued(session_factory
         queued = [(j.job_type, j.dedup_key) for j in session.scalars(select(Job).order_by(Job.id))]
     assert queued[-1] == ("enrich_players", "enrich:chesscom:whiteplayer")
     assert [job_type for job_type, _ in queued[:-1]] == ["analyse_game"]
+
+
+def source_status(session_factory, username: str) -> str:
+    with session_factory() as session:
+        return session.scalar(
+            select(Player.source_status).where(func.lower(Player.username) == username)
+        )
+
+
+def test_the_platforms_answer_is_remembered(session_factory) -> None:
+    """ADR-053: unknown and closed accounts are marked (and left out of the daily sync); a
+    later successful sync marks the account active again."""
+    for name in ("ghost", "someone"):
+        with session_factory.begin() as session:
+            PlayerRepository(session).resolve_from_profile(
+                platform="chesscom", username=name, platform_player_id=None
+            )
+    with pytest.raises(PermanentJobError, match="player not found: ghost"):
+        run_handler(session_factory, fake_source(), {"platform": "chesscom", "username": "ghost"})
+    assert source_status(session_factory, "ghost") == "not_found"
+
+    closed = fake_source()
+    closed.get_player = lambda username: (_ for _ in ()).throw(PlayerClosedError(username))
+    payload = {"platform": "chesscom", "username": "someone"}
+    with pytest.raises(PermanentJobError, match="account closed: someone"):
+        run_handler(session_factory, closed, payload)
+    assert source_status(session_factory, "someone") == "closed"
+
+    run_handler(session_factory, fake_source(), payload)
+    assert source_status(session_factory, "someone") == "active"

@@ -17,7 +17,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from chess_analytics.config import Settings
 from chess_analytics.engine.base import Engine, EngineError
 from chess_analytics.engine.stockfish import StockfishEngine
-from chess_analytics.ingestion.base import GameSource, PlayerNotFoundError, SourceUnavailableError
+from chess_analytics.ingestion.base import (
+    GameSource,
+    PlayerClosedError,
+    PlayerNotFoundError,
+    SourceUnavailableError,
+)
 from chess_analytics.ingestion.sources import UnsupportedPlatformError, open_source
 from chess_analytics.services.analyse import (
     ANALYSE_JOB_TYPE,
@@ -29,7 +34,12 @@ from chess_analytics.services.analyse import (
 )
 from chess_analytics.services.enrich import ENRICH_JOB_TYPE, enrich_opponents, queue_enrichment
 from chess_analytics.services.schedule import run_daily_sync
-from chess_analytics.services.sync import SYNC_JOB_TYPE, SyncSummary, sync_player
+from chess_analytics.services.sync import (
+    SYNC_JOB_TYPE,
+    SyncSummary,
+    record_source_status,
+    sync_player,
+)
 from chess_analytics.storage.repositories.analysis import AnalysisRepository
 
 log = structlog.get_logger(__name__)
@@ -96,8 +106,13 @@ def handle_sync_player(
         try:
             summary = sync_player(username, source=source, session_factory=session_factory)
         except PlayerNotFoundError as exc:
-            raise PermanentJobError(f"player not found: {username}") from exc
+            closed = isinstance(exc, PlayerClosedError)
+            record_source_status(session_factory, platform=platform, username=username,
+                                 status="closed" if closed else "not_found")  # fmt: skip
+            reason = "account closed" if closed else "player not found"
+            raise PermanentJobError(f"{reason}: {username}") from exc
 
+    record_source_status(session_factory, platform=platform, username=username, status="active")
     if summary.status != "succeeded":
         # sync_player already recorded the failure on its ingestion run.
         raise RetryableJobError(summary.error or "sync failed")

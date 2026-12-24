@@ -10,6 +10,7 @@ import pytest
 from chess_analytics.config import Settings
 from chess_analytics.ingestion.base import (
     ArchiveRef,
+    PlayerClosedError,
     PlayerNotFoundError,
     SourceError,
     SourceUnavailableError,
@@ -109,6 +110,45 @@ def test_unknown_or_closed_profile_is_not_found(rec: Recorder, status: int) -> N
         client.get_profile("ghost")
 
 
+@pytest.mark.parametrize("call", ["get_player", "get_profile", "list_archives"])
+def test_gone_means_closed_for_good(rec: Recorder, call: str) -> None:
+    client = rec.client(lambda r: httpx2.Response(410, json={"message": "gone"}))
+    with pytest.raises(PlayerClosedError):
+        getattr(client, call)("ghost")
+    assert len(rec.requests) == 1  # 410 is never retried
+
+
+def test_unknown_is_not_closed(rec: Recorder) -> None:
+    client = rec.client(lambda r: httpx2.Response(404, json={"message": "nope"}))
+    with pytest.raises(PlayerNotFoundError) as raised:
+        client.get_player("ghost")
+    assert not isinstance(raised.value, PlayerClosedError)
+
+
+def test_a_moved_url_is_followed(rec: Recorder) -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/old"):
+            return httpx2.Response(301, headers={"Location": f"{BASE}/player/old2"})
+        return httpx2.Response(200, json={"username": "Old2", "player_id": 9})
+
+    assert client_player(rec, handler, "old").username == "Old2"
+    assert [r.url.path for r in rec.requests] == ["/pub/player/old", "/pub/player/old2"]
+
+
+def test_a_redirect_to_another_site_is_refused(rec: Recorder) -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.host == "elsewhere.test":
+            return httpx2.Response(200, json={"username": "x"})
+        return httpx2.Response(301, headers={"Location": "https://elsewhere.test/x"})
+
+    with pytest.raises(SourceError, match="redirected away"):
+        client_player(rec, handler, "someone")
+
+
+def client_player(rec: Recorder, handler: Handler, username: str):
+    return rec.client(handler).get_player(username)
+
+
 # ----------------------------------------------------------------- archives ---
 
 
@@ -143,6 +183,11 @@ def test_unchanged_archive_returns_not_modified(rec: Recorder) -> None:
     assert rec.requests[0].headers["if-none-match"] == 'W/"v1"'
     assert result.not_modified and result.games == ()
     assert result.etag == 'W/"v1"'  # kept when the 304 omits it
+
+
+def test_a_gone_archive_is_empty(rec: Recorder) -> None:
+    result = rec.client(lambda r: httpx2.Response(410)).fetch_archive(OCT)
+    assert (result.http_status, result.games, result.etag) == (410, (), None)
 
 
 def test_game_without_uuid_is_skipped(rec: Recorder) -> None:
