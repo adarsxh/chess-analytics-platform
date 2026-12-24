@@ -36,8 +36,8 @@ from chess_analytics.api.schemas import (
     TimeManagement,
     Weaknesses,
 )
+from chess_analytics.storage.repositories.claims import ClaimRepository
 from chess_analytics.storage.repositories.queries import GameQueries
-from chess_analytics.storage.repositories.users import UserRepository
 
 
 def stats_filters(
@@ -66,10 +66,11 @@ def one_player(
 
 
 def my_players(user: CurrentUserDep, session: SessionDep) -> list[int]:
-    """`/me/stats`: every account the signed-in user linked, on every platform."""
-    ids = [player.id for player in UserRepository(session).linked_players(user)]
+    """`/me/stats`: every account the signed-in user *owns* (verified, ADR-054), on every
+    platform. Saved profiles of other players never mix into "my" stats."""
+    ids = ClaimRepository(session).verified_player_ids(user.id)
     if not ids:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="link a chess account first")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="verify a chess account first")
     return ids
 
 

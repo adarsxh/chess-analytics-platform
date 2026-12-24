@@ -521,9 +521,35 @@ class PasswordResetConfirm(BaseModel):
 
 
 class LinkedPlayer(BaseModel):
+    """A saved account (ADR-039). `verified`: the user proved they own it (ADR-054)."""
+
     player_id: int
     platform: Platform
     username: str
+    verified: bool = False
+
+
+class ClaimRequest(BaseModel):
+    platform: Platform
+    username: str = Field(pattern=USERNAME_PATTERN)
+
+
+class ClaimResponse(BaseModel):
+    """A claim to own an account (ADR-054): put `code` in one of `fields` of the public
+    profile, then check."""
+
+    claim_id: int
+    platform: Platform
+    username: str
+    status: Literal["pending", "verified"]
+    code: str | None = Field(description="Only while pending")
+    fields: list[str] = Field(description='Profile fields the code may go in, e.g. "Location"')
+    expires_at: datetime
+    checked_at: datetime | None
+    verified_at: datetime | None
+    found: bool | None = Field(
+        default=None, description="After a check: whether the code was in the profile"
+    )
 
 
 class MeResponse(BaseModel):

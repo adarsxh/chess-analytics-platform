@@ -340,6 +340,14 @@ the token's SHA-256 (`token_hash`, unique) is stored; `expires_at` = request +
 `CHESS_PASSWORD_RESET_MAX_PER_HOUR` (3) per user per hour (index on `(user_id, created_at)`).
 FK user CASCADE.
 
+**`app.profile_claims`** (ADR-054): a user's claim to own a chess account. `status`
+`pending` (until the one-time `code` is found in the account's public profile, before
+`expires_at`, 48 h) → `verified` (`verified_at`), or `revoked`. `checked_at` spaces checks
+(20 s). Partial unique indexes: one `verified` claim per player (a newer proof revokes the
+older), one open (`pending`/`verified`) claim per user and player. Saved accounts
+(`app.user_players`) imply nothing; only verified ones count as the user's: combined
+stats, "Analyse all", the daily sync. FKs: user CASCADE, player RESTRICT.
+
 **`app.login_failures`** (ADR-049): one row per wrong password, keyed by `email_key`
 (the email lower-cased and trimmed, whether or not an account has it, so the limit can't
 reveal which emails exist) and `failed_at`. `CHESS_LOGIN_MAX_FAILURES` (5) within

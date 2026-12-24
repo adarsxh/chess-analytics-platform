@@ -1,21 +1,23 @@
 import { signOut } from "@/app/sign-in/actions";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { owned } from "@/lib/accounts";
 import { currentUser } from "@/lib/dal";
 
 const PLATFORM_NAMES = { chesscom: "Chess.com", lichess: "Lichess" } as const;
 
-/** Sidebar footer: who is signed in, their linked accounts, sign out. */
+/** Sidebar footer: who is signed in, the accounts they own (ADR-054), sign out. */
 export async function AccountPanel() {
   const me = await currentUser();
+  const mine = owned(me.players);
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-sidebar-border p-3">
-      <span className="text-xs text-muted-foreground">Linked accounts</span>
-      {me.players.length === 0 ? (
-        <span className="text-sm text-muted-foreground">None yet</span>
+      <span className="text-xs text-muted-foreground">Your accounts</span>
+      {mine.length === 0 ? (
+        <span className="text-sm text-muted-foreground">None verified yet</span>
       ) : (
         <ul className="flex flex-col gap-1.5 text-sm">
-          {me.players.map((p) => (
+          {mine.map((p) => (
             <li key={`${p.platform}:${p.username}`} className="flex justify-between gap-2">
               <span className="truncate">{p.username}</span>
               <span className="text-muted-foreground">{PLATFORM_NAMES[p.platform]}</span>

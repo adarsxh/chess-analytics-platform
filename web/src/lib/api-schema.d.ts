@@ -171,8 +171,69 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Unlink a chess account (its games stay) */
+        /** Unlink a chess account (its games stay; a verified claim on it ends too) */
         delete: operations["unlink_player_api_v1_me_players__platform___username__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your ownership claims */
+        get: operations["list_claims_api_v1_me_claims_get"];
+        put?: never;
+        /**
+         * Start proving you own an account: get a one-time code for its profile
+         * @description Saves the account too (within the per-user maximum). Asking again returns the same
+         *     open claim; an expired code is replaced.
+         */
+        post: operations["start_claim_api_v1_me_claims_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/claims/{claim_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look for the code in the profile now; verified if it's there
+         * @description `found: false` keeps it pending (Chess.com may serve a profile up to a day old, so a
+         *     new code can take a while to show). 429 if checked in the last 20 s; 409 once expired;
+         *     503 if the platform is unavailable.
+         */
+        post: operations["check_claim_api_v1_me_claims__claim_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/claims/{claim_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Withdraw a claim, or give up a verified account (it stays saved) */
+        delete: operations["remove_claim_api_v1_me_claims__claim_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -247,6 +308,8 @@ export interface paths {
          * Queue an analysis of all the player's games (429 past the daily limit)
          * @description "Analyse all" (ADR-028): a worker queues an analysis of every game not yet analysed
          *     by its engine config, behind all other work. Follow it with `GET` on this URL.
+         *     Only for an account you verified you own (403 otherwise, ADR-054): a whole history is
+         *     hours of engine time. Other accounts get their latest games analysed after each sync.
          */
         post: operations["request_player_analysis_api_v1_players__username__analysis_post"];
         /**
@@ -889,6 +952,61 @@ export interface components {
              */
             created: boolean;
         };
+        /** ClaimRequest */
+        ClaimRequest: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "chesscom" | "lichess";
+            /** Username */
+            username: string;
+        };
+        /**
+         * ClaimResponse
+         * @description A claim to own an account (ADR-054): put `code` in one of `fields` of the public
+         *     profile, then check.
+         */
+        ClaimResponse: {
+            /** Claim Id */
+            claim_id: number;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "chesscom" | "lichess";
+            /** Username */
+            username: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "verified";
+            /**
+             * Code
+             * @description Only while pending
+             */
+            code: string | null;
+            /**
+             * Fields
+             * @description Profile fields the code may go in, e.g. "Location"
+             */
+            fields: string[];
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Checked At */
+            checked_at: string | null;
+            /** Verified At */
+            verified_at: string | null;
+            /**
+             * Found
+             * @description After a check: whether the code was in the profile
+             */
+            found?: boolean | null;
+        };
         /** ClassifiedMove */
         ClassifiedMove: {
             /** Ply */
@@ -1441,7 +1559,10 @@ export interface components {
             /** Sync Job Id */
             sync_job_id: number;
         };
-        /** LinkedPlayer */
+        /**
+         * LinkedPlayer
+         * @description A saved account (ADR-039). `verified`: the user proved they own it (ADR-054).
+         */
         LinkedPlayer: {
             /** Player Id */
             player_id: number;
@@ -1452,6 +1573,11 @@ export interface components {
             platform: "chesscom" | "lichess";
             /** Username */
             username: string;
+            /**
+             * Verified
+             * @default false
+             */
+            verified: boolean;
         };
         /**
          * ListedGame
@@ -2369,6 +2495,119 @@ export interface operations {
             path: {
                 platform: "chesscom" | "lichess";
                 username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_claims_api_v1_me_claims_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimResponse"][];
+                };
+            };
+        };
+    };
+    start_claim_api_v1_me_claims_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_claim_api_v1_me_claims__claim_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                claim_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_claim_api_v1_me_claims__claim_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                claim_id: number;
             };
             cookie?: never;
         };

@@ -31,6 +31,7 @@ from chess_analytics.services.analyse import (
 from chess_analytics.services.quotas import QuotaExceededError
 from chess_analytics.services.sync import request_sync
 from chess_analytics.storage.models.core import Player
+from chess_analytics.storage.repositories.claims import ClaimRepository
 from chess_analytics.storage.repositories.jobs import JobRepository
 from chess_analytics.storage.repositories.queries import GameQueries
 
@@ -118,7 +119,17 @@ def request_player_analysis(
     platform: PlatformParam = "chesscom",
 ) -> AnalyseAllRequestedResponse:
     """ "Analyse all" (ADR-028): a worker queues an analysis of every game not yet analysed
-    by its engine config, behind all other work. Follow it with `GET` on this URL."""
+    by its engine config, behind all other work. Follow it with `GET` on this URL.
+    Only for an account you verified you own (403 otherwise, ADR-054): a whole history is
+    hours of engine time. Other accounts get their latest games analysed after each sync."""
+    with session_factory() as check:  # its own short session, closed before the job is queued
+        player = player_or_404(GameQueries(check), platform, username)
+        owner = ClaimRepository(check).is_verified_owner(user.id, player.id)
+    if not owner:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "verify that this account is yours to analyse all its games",
+        )
     try:
         requested = request_analyse_all(
             session_factory,

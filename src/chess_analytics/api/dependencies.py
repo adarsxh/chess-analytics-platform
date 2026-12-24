@@ -9,7 +9,9 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from chess_analytics.config import Settings
+from chess_analytics.ingestion.sources import open_source
 from chess_analytics.services.accounts import authenticate
+from chess_analytics.services.claims import ProfileFetcher
 from chess_analytics.services.mail import Mailer, SmtpMailer
 from chess_analytics.storage.models.app import User
 
@@ -42,7 +44,19 @@ def get_mailer(settings: Annotated[Settings, Depends(get_app_settings)]) -> Mail
     return SmtpMailer(settings)
 
 
+def get_profile_fetcher(settings: Annotated[Settings, Depends(get_app_settings)]) -> ProfileFetcher:
+    """Reads a public profile from Chess.com or Lichess (ownership checks, ADR-054); tests
+    override this, so CI never calls the real platforms."""
+
+    def fetch(platform: str, username: str):
+        with open_source(platform, settings) as source:
+            return source.get_profile(username).payload
+
+    return fetch
+
+
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
+ProfileFetcherDep = Annotated[ProfileFetcher, Depends(get_profile_fetcher)]
 MailerDep = Annotated[Mailer, Depends(get_mailer)]
 EngineDep = Annotated[Engine, Depends(get_engine)]
 SessionFactoryDep = Annotated[sessionmaker[Session], Depends(get_session_factory)]

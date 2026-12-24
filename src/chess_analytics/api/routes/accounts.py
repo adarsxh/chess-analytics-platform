@@ -11,12 +11,15 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Response, status
 from chess_analytics.api.dependencies import (
     CurrentUserDep,
     MailerDep,
+    ProfileFetcherDep,
     SessionDep,
     SessionFactoryDep,
     SettingsDep,
     TokenDep,
 )
 from chess_analytics.api.schemas import (
+    ClaimRequest,
+    ClaimResponse,
     Credentials,
     LinkedPlayer,
     LinkPlayerRequest,
@@ -28,11 +31,13 @@ from chess_analytics.api.schemas import (
     SignedInResponse,
 )
 from chess_analytics.config import Settings
-from chess_analytics.services import accounts
+from chess_analytics.ingestion.base import PlayerNotFoundError, SourceUnavailableError
+from chess_analytics.services import accounts, claims
 from chess_analytics.services.mail import Email
 from chess_analytics.services.sync import request_sync
 from chess_analytics.storage.models.app import User
 from chess_analytics.storage.models.core import Player
+from chess_analytics.storage.repositories.claims import ClaimRepository
 from chess_analytics.storage.repositories.queries import GameQueries
 from chess_analytics.storage.repositories.users import UserRepository
 
@@ -197,7 +202,7 @@ def link_player(
 @me_router.delete(
     "/players/{platform}/{username}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Unlink a chess account (its games stay)",
+    summary="Unlink a chess account (its games stay; a verified claim on it ends too)",
 )
 def unlink_player(
     platform: Platform, username: str, user: CurrentUserDep, session: SessionDep
@@ -205,8 +210,121 @@ def unlink_player(
     player = GameQueries(session).find_player(platform=platform, username=username)
     if player is None or not UserRepository(session).unlink(user, player):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "this account is not linked")
+    repo = ClaimRepository(session)
+    claim = repo.open_claim(user.id, player.id)
+    if claim is not None:
+        repo.revoke([claim.id])
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ------------------------------------------------- ownership claims (ADR-054) ---
+
+
+@me_router.get("/claims", response_model=list[ClaimResponse], summary="Your ownership claims")
+def list_claims(user: CurrentUserDep, session: SessionDep) -> list[ClaimResponse]:
+    return [_claim(view) for view in claims.list_claims(session, user.id)]
+
+
+@me_router.post(
+    "/claims",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ClaimResponse,
+    summary="Start proving you own an account: get a one-time code for its profile",
+)
+def start_claim(
+    body: ClaimRequest,
+    user: CurrentUserDep,
+    session: SessionDep,
+    session_factory: SessionFactoryDep,
+    settings: SettingsDep,
+) -> ClaimResponse:
+    """Saves the account too (within the per-user maximum). Asking again returns the same
+    open claim; an expired code is replaced."""
+    try:
+        accounts.link_player(
+            session, user, platform=body.platform, username=body.username,
+            max_players=settings.max_linked_players,
+        )  # fmt: skip
+        session.commit()
+        view = claims.start_claim(
+            session_factory, user_id=user.id, platform=body.platform, username=body.username
+        )
+    except accounts.TooManyPlayersError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except claims.TooManyClaimsError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    return _claim(view)
+
+
+@me_router.post(
+    "/claims/{claim_id}/check",
+    response_model=ClaimResponse,
+    summary="Look for the code in the profile now; verified if it's there",
+)
+def check_claim(
+    claim_id: int,
+    user: CurrentUserDep,
+    session_factory: SessionFactoryDep,
+    fetch_profile: ProfileFetcherDep,
+) -> ClaimResponse:
+    """`found: false` keeps it pending (Chess.com may serve a profile up to a day old, so a
+    new code can take a while to show). 429 if checked in the last 20 s; 409 once expired;
+    503 if the platform is unavailable."""
+    try:
+        view = claims.check_claim(
+            session_factory, user_id=user.id, claim_id=claim_id, fetch_profile=fetch_profile
+        )
+    except claims.ClaimNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except claims.ClaimExpiredError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except claims.CheckTooSoonError as exc:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            str(exc),
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        ) from exc
+    except PlayerNotFoundError as exc:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "the platform has no such account (or it is closed)"
+        ) from exc
+    except SourceUnavailableError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "the platform is not answering right now: try again in a minute",
+        ) from exc
+    return _claim(view)
+
+
+@me_router.delete(
+    "/claims/{claim_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Withdraw a claim, or give up a verified account (it stays saved)",
+)
+def remove_claim(
+    claim_id: int, user: CurrentUserDep, session_factory: SessionFactoryDep
+) -> Response:
+    try:
+        claims.remove_claim(session_factory, user_id=user.id, claim_id=claim_id)
+    except claims.ClaimNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _claim(view: claims.ClaimView) -> ClaimResponse:
+    return ClaimResponse(
+        claim_id=view.claim_id,
+        platform=view.platform,  # type: ignore[arg-type]
+        username=view.username,
+        status=view.status,  # type: ignore[arg-type]
+        code=view.code,
+        fields=list(view.fields),
+        expires_at=view.expires_at,
+        checked_at=view.checked_at,
+        verified_at=view.verified_at,
+        found=view.found,
+    )
 
 
 def _signed_in(signed_in: accounts.SignedIn) -> SignedInResponse:
@@ -218,14 +336,20 @@ def _signed_in(signed_in: accounts.SignedIn) -> SignedInResponse:
     )
 
 
-def _linked(player: Player) -> LinkedPlayer:
+def _linked(player: Player, *, verified: bool = False) -> LinkedPlayer:
     return LinkedPlayer(
         player_id=player.id,
         platform=player.platform,  # type: ignore[arg-type]
         username=player.username,
+        verified=verified,
     )
 
 
 def _me(session: SessionDep, user: User) -> MeResponse:
     players = UserRepository(session).linked_players(user)
-    return MeResponse(user_id=user.id, email=user.email, players=[_linked(p) for p in players])
+    owned = set(ClaimRepository(session).verified_player_ids(user.id))
+    return MeResponse(
+        user_id=user.id,
+        email=user.email,
+        players=[_linked(p, verified=p.id in owned) for p in players],
+    )

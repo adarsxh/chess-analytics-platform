@@ -5,6 +5,7 @@ import { ChessBoard } from "@/components/chess-board";
 import { AnalyseGame } from "@/components/games/analyse-game";
 import { MoveSheet } from "@/components/moves/move-sheet";
 import { Button } from "@/components/ui/button";
+import { owned } from "@/lib/accounts";
 import { currentUser, getAnalysis, getGame } from "@/lib/dal";
 import { dayMonthYear, percent } from "@/lib/format";
 import { notableMoves } from "@/lib/games";
@@ -38,7 +39,7 @@ export async function GamePanel({
       </MoveSheet>
     );
   }
-  const mine = myColor(game, me.players.map((p) => p.username)) ?? "white";
+  const mine = myColor(game, owned(me.players).map((p) => p.username)) ?? "white";
   const theirs = mine === "white" ? "black" : "white";
   const [me_, opponent] = [game[mine], game[theirs]];
   const analysed = analysis?.status === "succeeded";

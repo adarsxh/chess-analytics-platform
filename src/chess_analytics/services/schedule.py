@@ -1,4 +1,4 @@
-"""Once-a-day tasks run by the workers (ADR-041): the daily sync of linked accounts.
+"""Once-a-day tasks run by the workers (ADR-041): the daily sync of owned accounts (ADR-054).
 
 Every worker calls `run_due_tasks` about once a minute. A task is due once the day's
 start hour (UTC) has passed and it has not run that day; whichever worker inserts the
@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from chess_analytics.services.sync import enqueue_sync
-from chess_analytics.storage.models.app import UserPlayer
+from chess_analytics.storage.models.app import ProfileClaim
 from chess_analytics.storage.models.core import Player
 from chess_analytics.storage.models.ops import ScheduleRun
 from chess_analytics.storage.repositories.jobs import PRIORITY_BACKGROUND
@@ -44,7 +44,9 @@ def run_daily_sync(
             return None  # another worker (or an earlier check) ran it today
         players = session.execute(
             select(Player.platform, Player.username)
-            .join(UserPlayer, UserPlayer.player_id == Player.id)
+            # Accounts someone owns (ADR-054); saved profiles sync when someone asks.
+            .join(ProfileClaim, ProfileClaim.player_id == Player.id)
+            .where(ProfileClaim.status == "verified")
             .where(Player.source_status == "active")  # not unknown or closed ones (ADR-053)
             .distinct()
             .order_by(Player.platform, Player.username)
