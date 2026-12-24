@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { type Platform, PLATFORM_NAMES } from "@/lib/accounts";
 
-/** Link a Chess.com or Lichess account by its username. */
+/** Save a Chess.com or Lichess account by its username (saving doesn't mean owning, ADR-054). */
 export function LinkForm() {
   const [state, action, pending] = useActionState(linkAccount, undefined);
   const [platform, setPlatform] = useState<Platform>("chesscom");
@@ -51,12 +51,12 @@ export function LinkForm() {
           />
         </div>
         <Button type="submit" disabled={pending}>
-          <Link2 aria-hidden="true" /> {pending ? "Linking…" : "Link account"}
+          <Link2 aria-hidden="true" /> {pending ? "Saving…" : "Save account"}
         </Button>
       </div>
       <p id="link-status" role="status" className={`text-sm ${state && !state.ok ? "text-destructive" : "text-muted-foreground"}`}>
         {state?.message ??
-          "Linking doesn't check that the account is yours: games on both sites are public. Its games sync as soon as it's linked."}
+          "Saving an account doesn't make it yours. If it is yours, verify it afterwards: then it fills your dashboard and you can analyse all its games."}
       </p>
     </form>
   );

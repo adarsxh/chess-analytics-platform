@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ago, checkUsername, isPlatform } from "@/lib/accounts";
+import { ago, checkUsername, isPlatform, owned } from "@/lib/accounts";
 
 describe("checkUsername", () => {
   it("trims and accepts the API's characters", () => {
@@ -33,5 +33,16 @@ describe("ago", () => {
     expect(ago("2026-12-23T07:00:00Z", now)).toBe("5 h ago");
     expect(ago("2026-12-22T11:00:00Z", now)).toBe("1 day ago");
     expect(ago("2026-10-01T00:00:00Z", now)).toBe("Oct 1, 2026");
+  });
+});
+
+describe("owned", () => {
+  it("keeps only the accounts the user verified (ADR-054)", () => {
+    const players = [
+      { username: "mine", verified: true },
+      { username: "friend", verified: false },
+      { username: "old" },
+    ];
+    expect(owned(players).map((p) => p.username)).toEqual(["mine"]);
   });
 });

@@ -6,6 +6,7 @@ depends on it:
 - GET /api/user/{username}       → the player's or an opponent's profile, or 404
 - GET /api/games/user/{username} → the player's games as NDJSON, filtered by creation
   time with since/until (milliseconds, inclusive)
+- PUT /_e2e/profile/{username}   → test-only: edit a profile (verification codes)
 
     python stub_lichess.py   # listens on 0.0.0.0:8080
 """
@@ -18,6 +19,17 @@ from urllib.parse import parse_qs, urlparse
 FIXTURE = json.loads((Path(__file__).parent / "lichess_fixture.json").read_text())
 PLAYER = FIXTURE["user"]["id"]
 USERS = {PLAYER: FIXTURE["user"], **FIXTURE["opponent_profiles"]}
+PROFILES = USERS
+SEND_EXTRA = ("application/json",)
+
+
+def merge(target: dict, changes: dict) -> None:
+    """Apply a test's profile edit (nested dicts merge, so other fields stay)."""
+    for key, value in changes.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            merge(target[key], value)
+        else:
+            target[key] = value
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -37,6 +49,16 @@ class Handler(BaseHTTPRequestHandler):
             body = "".join(json.dumps(g) + "\n" for g in games).encode()
             return self._send(200, body, "application/x-ndjson")
         return self._send(404, b'{"error": "Not found"}', "application/json")
+
+    def do_PUT(self) -> None:
+        """Test-only: edit a stub profile, as a user would on the site (ADR-054 verification)."""
+        username = self.path.lower().removeprefix("/_e2e/profile/")
+        profile = PROFILES.get(username)
+        if not self.path.lower().startswith("/_e2e/profile/") or profile is None:
+            return self._send(404, b"{}", *SEND_EXTRA)
+        changes = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        merge(profile, changes)
+        return self._send(204, b"", *SEND_EXTRA)
 
     def _send(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)

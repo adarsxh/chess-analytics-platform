@@ -7,6 +7,7 @@ import { ExplainMove } from "@/components/moves/explain-move";
 import { MoveSheet } from "@/components/moves/move-sheet";
 import { Button } from "@/components/ui/button";
 import type { Schemas } from "@/lib/api";
+import { owned } from "@/lib/accounts";
 import { currentUser, getAnalysis, getGame } from "@/lib/dal";
 import { dayMonthYear, percent } from "@/lib/format";
 import { clock, LABEL_BY_ID, type MoveLabel, type MoveRef, seconds } from "@/lib/moves";
@@ -48,7 +49,7 @@ export async function MovePanel({
     );
   }
 
-  const mine = myColor(game, me.players.map((p) => p.username)) ?? studied.mover;
+  const mine = myColor(game, owned(me.players).map((p) => p.username)) ?? studied.mover;
   const opponent = mine === "white" ? game.black : game.white;
   const label = studied.label && studied.label !== "forced" ? LABEL_BY_ID[studied.label as MoveLabel] : null;
   const foundBest = studied.best === studied.uci;

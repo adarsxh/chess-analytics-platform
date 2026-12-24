@@ -10,6 +10,7 @@ import { Panel } from "@/components/panel";
 import { games as gameCount, NoGames, ScopeGate, scopeName, StatsHeader } from "@/components/scope-gate";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { owned } from "@/lib/accounts";
 import { currentUser, getAnalysis, getGame } from "@/lib/dal";
 import { parseFilters } from "@/lib/filters";
 import { count } from "@/lib/format";
@@ -108,7 +109,7 @@ async function Games({ searchParams }: { searchParams: PageProps<"/games">["sear
 /** A move opened from the game panel: steps through that game's notable moves. */
 async function GameMovePanel({ move, back, href }: { move: { gameId: number; ply: number }; back: string; href: (ply: number) => string }) {
   const [game, analysis, me] = await Promise.all([getGame(move.gameId), getAnalysis(move.gameId), currentUser()]);
-  const color = game ? (myColor(game, me.players.map((p) => p.username)) ?? "white") : "white";
+  const color = game ? (myColor(game, owned(me.players).map((p) => p.username)) ?? "white") : "white";
   const refs = notableMoves(analysis, color).map((m) => ({ gameId: move.gameId, ply: m.ply }));
   const step = neighbours(refs, move);
   return (

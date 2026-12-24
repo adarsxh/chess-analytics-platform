@@ -149,10 +149,13 @@ versioned under `/api/v1`; `/health` and `/health/ready` are not.
 | POST | `/api/v1/auth/password-reset/confirm` | New password with the emailed token → `204`; signs out every session |
 | POST | `/api/v1/auth/login` | Sign in → token (30 days); `429` + `Retry-After` after 5 wrong passwords for an email in 15 min (ADR-049) |
 | POST | `/api/v1/auth/logout` | End this session |
-| GET | `/api/v1/me` | The signed-in user and their linked chess accounts |
+| GET | `/api/v1/me` | The signed-in user and their saved chess accounts (`verified`: proven theirs, ADR-054) |
 | POST | `/api/v1/me/players` | Link a chess account (`platform`, `username`) and queue its first sync; `409` past `CHESS_MAX_LINKED_PLAYERS` (20) |
-| DELETE | `/api/v1/me/players/{platform}/{username}` | Unlink an account (its games stay) |
-| GET | `/api/v1/me/stats/{view}` | Any stats view below, over all your linked accounts together (ADR-040) |
+| DELETE | `/api/v1/me/players/{platform}/{username}` | Unlink an account (its games stay; a verified claim on it ends) |
+| POST | `/api/v1/me/claims` | Start verifying you own an account: a one-time code for its public profile (ADR-054) |
+| POST | `/api/v1/me/claims/{claim_id}/check` | Look for the code in the profile now → verified, or still pending (`found: false`) |
+| GET / DELETE | `/api/v1/me/claims[/{claim_id}]` | Your claims / withdraw one or give up an account |
+| GET | `/api/v1/me/stats/{view}` | Any stats view below, over all the accounts you own (verified) together (ADR-040, ADR-054) |
 | POST | `/api/v1/players/{username}/sync` | Queue a sync → `202` + job (duplicates return the same job); `429` + `Retry-After` past 30 a day (ADR-052) |
 | GET | `/api/v1/jobs/{job_id}` | Status of a job *you* started (others' are `404`): queued / running / succeeded / failed / cancelled |
 | GET | `/api/v1/players/{username}` | Profile and win/loss/draw record |

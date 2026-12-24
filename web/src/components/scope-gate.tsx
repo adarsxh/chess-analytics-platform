@@ -18,13 +18,13 @@ export function StatsHeader({ title, filters, subtitle }: { title: string; filte
 export function ScopeGate({ title, filters, scope }: { title: string; filters: Filters; scope: Scope }) {
   const empty =
     scope.kind === "not-linked" ? (
-      <EmptyState title={`No ${PLATFORMS[scope.platform]} account linked`}>
-        Link it under <AccountsLink />, then its games appear here.
+      <EmptyState title={`No verified ${PLATFORMS[scope.platform]} account`}>
+        Add your account under <AccountsLink /> and verify it&apos;s yours, then its games appear here.
       </EmptyState>
     ) : scope.kind === "all" && scope.accounts === 0 ? (
-      <EmptyState title="Link a chess account to begin">
-        Link your Chess.com or Lichess account under <AccountsLink />. Its games are synced and
-        analysed automatically.
+      <EmptyState title="Verify your chess account to begin">
+        Add your Chess.com or Lichess account under <AccountsLink /> and verify it&apos;s yours with a
+        one-time code in your profile. Your games are then synced and analysed automatically.
       </EmptyState>
     ) : null;
   return (
@@ -44,9 +44,9 @@ export function NoGames({ title, filters }: { title: string; filters: Filters })
   );
 }
 
-/** "adarsxh1 on Chess.com", or "All linked accounts". */
+/** "adarsxh1 on Chess.com", or "All your accounts". */
 export function scopeName(scope: ReadableScope): string {
-  return scope.kind === "player" ? `${scope.username} on ${PLATFORMS[scope.platform]}` : "All linked accounts";
+  return scope.kind === "player" ? `${scope.username} on ${PLATFORMS[scope.platform]}` : "All your accounts";
 }
 
 export const games = (n: number) => `${count(n)} game${n === 1 ? "" : "s"}`;

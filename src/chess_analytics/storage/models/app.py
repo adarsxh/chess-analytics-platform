@@ -1,7 +1,8 @@
 """`app` schema: application accounts (V4, ADR-039).
 
 A user is a person using the platform; a player (core.players) is a chess identity on a
-platform. A user links any number of players (their Chess.com and Lichess accounts).
+platform. A user *saves* any number of players (`user_players`, ADR-039): saving implies
+nothing about ownership. Owning one needs a verified claim (`profile_claims`, ADR-054).
 """
 
 from datetime import datetime
@@ -9,7 +10,14 @@ from datetime import datetime
 from sqlalchemy import CheckConstraint, ForeignKey, Index, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from chess_analytics.storage.schema import APP, Base, CreatedAtMixin, IdMixin, TimestampsMixin
+from chess_analytics.storage.schema import (
+    APP,
+    Base,
+    CreatedAtMixin,
+    IdMixin,
+    TimestampsMixin,
+    one_of,
+)
 
 
 class User(IdMixin, TimestampsMixin, Base):
@@ -78,3 +86,39 @@ class PasswordReset(IdMixin, CreatedAtMixin, Base):
     token_hash: Mapped[str] = mapped_column(unique=True)
     expires_at: Mapped[datetime]
     used_at: Mapped[datetime | None]
+
+
+CLAIM_STATUSES = ("pending", "verified", "revoked")
+
+
+class ProfileClaim(IdMixin, CreatedAtMixin, Base):
+    """A user's claim to own a chess account (ADR-054). Pending until the one-time `code`
+    is found in the account's public profile; then verified. At most one verified owner
+    per player, and one open (pending or verified) claim per user and player."""
+
+    __tablename__ = "profile_claims"
+    __table_args__ = (
+        one_of("status", CLAIM_STATUSES),
+        Index(
+            "uq_profile_claims_verified_player",
+            "player_id",
+            unique=True,
+            postgresql_where=text("status = 'verified'"),
+        ),
+        Index(
+            "uq_profile_claims_open_user_player",
+            "user_id",
+            "player_id",
+            unique=True,
+            postgresql_where=text("status IN ('pending', 'verified')"),
+        ),
+        {"schema": APP},
+    )
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("app.users.id", ondelete="CASCADE"))
+    player_id: Mapped[int] = mapped_column(ForeignKey("core.players.id", ondelete="RESTRICT"))
+    status: Mapped[str] = mapped_column(server_default="pending")
+    code: Mapped[str]  # shown publicly on the profile by design: not a secret
+    expires_at: Mapped[datetime]  # a pending claim can't be verified after this
+    checked_at: Mapped[datetime | None]  # last profile check (spacing between checks)
+    verified_at: Mapped[datetime | None]

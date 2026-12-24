@@ -1845,3 +1845,45 @@ error, and a closed account was re-synced every day.
 - (+) We stay within Chess.com's "serial is unlimited" rule at any worker count; closed
   accounts stop costing requests.
 - (−) Syncs on one platform queue behind each other: a large first sync delays the next one.
+
+## ADR-054: Saved is not owned: verify an account with a code in its public profile
+
+- **Status:** Accepted · **Date:** 2026-12-24
+
+### Context
+Linking an account (ADR-039) was unverified, yet the app treated linked accounts as the
+user's own: "my" combined stats, "your" side in games, "Analyse all", the daily sync. Anyone
+could link anyone. For a public launch the product separates **looking up** public
+profiles, **saving** them (bookmarks, no ownership) and **owning** one (proven).
+
+### Decision
+- `app.user_players` stays as **saved accounts**. New `app.profile_claims`: a user asks for
+  a one-time code (`KV-` + 8 characters), puts it in the account's public profile
+  (Chess.com: Location or Name; Lichess: Location or Biography) and asks us to check.
+- The API reads the profile through the platform's public API (Chess.com PubAPI, Lichess
+  API), synchronously, at most once per 20 s per claim; a code works for 48 h because
+  Chess.com may serve a profile up to a day old. Found: `verified`. The user can then
+  remove the code.
+- **One verified owner per account; the newest proof wins.** Only whoever can edit the
+  profile can pass, so a newer proof revokes an older claim (accounts rarely change hands,
+  but a stale claim must never lock out the real owner).
+- **Owner-only:** combined `/me/stats`, "Analyse all" (`403` otherwise: a whole history is
+  hours of engine time; saved profiles get their newest games analysed after each sync and
+  single-game analysis), the daily sync, and "you" in the web app (dashboard, your side of
+  the board). Analyses stay shared per game: everyone viewing a profile sees its analysed
+  games.
+- Existing links became saved accounts, none verified: owners verify once.
+- At most 5 verifications in progress per user.
+
+### Alternatives
+- **OAuth sign-in with the platform:** proper for Lichess (open OAuth); Chess.com OAuth
+  needs a partnership. A profile code works for both today; Lichess OAuth can be added.
+- **Checking in a worker job:** keeps the one-request-at-a-time rule (ADR-053) strictly,
+  but makes "Check now" slow and polled. A rare single profile read is acceptable.
+- **Trusting links until abuse:** cheap now, but the product promise ("your analysis")
+  would be untrue for anyone who links someone else.
+
+### Consequences
+- (+) "Mine" means proven; saving friends is safe and doesn't pollute your stats.
+- (−) One extra step for every owner; Chess.com profile caching can delay it.
+- (−) After this change, the dashboard is empty until the owner verifies.

@@ -9,6 +9,7 @@ import { GameReview } from "@/components/game/game-review";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { Skeleton } from "@/components/ui/skeleton";
+import { owned } from "@/lib/accounts";
 import { currentUser, getAnalysis, getGame } from "@/lib/dal";
 import { dayMonthYear, percent } from "@/lib/format";
 import { parsePly, startClock, steps } from "@/lib/review";
@@ -41,7 +42,7 @@ async function Game({
   const [game, analysis, me, query] = await Promise.all([getGame(gameId), getAnalysis(gameId), currentUser(), searchParams]);
   if (!game) notFound();
 
-  const mine = myColor(game, me.players.map((p) => p.username)) ?? "white";
+  const mine = myColor(game, owned(me.players).map((p) => p.username)) ?? "white";
   const theirs = mine === "white" ? "black" : "white";
   const outcome = game[mine].outcome;
   const analysed = analysis?.status === "succeeded";

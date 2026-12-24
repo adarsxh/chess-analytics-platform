@@ -55,3 +55,6 @@ export const getPlayer = cache((platform: string, username: string) =>
 export const getAnalysisProgress = cache((platform: string, username: string) =>
   orNull(signedInFetch<Schemas["AnalysisProgressResponse"]>(`/api/v1/players/${encodeURIComponent(username)}/analysis`, { platform })),
 );
+
+/** Your ownership claims (ADR-054): pending ones carry their one-time code. */
+export const getClaims = cache(() => signedInFetch<Schemas["ClaimResponse"][]>("/api/v1/me/claims"));

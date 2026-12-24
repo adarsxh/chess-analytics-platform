@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from chess_analytics.analytics.accuracy import game_accuracy
 from chess_analytics.api.app import create_app
-from chess_analytics.api.dependencies import get_session_factory
+from chess_analytics.api.dependencies import get_profile_fetcher, get_session_factory
 from chess_analytics.classification.moves import CLASSIFIER_VERSION
 from chess_analytics.domain.game import (
     Color,
@@ -34,6 +34,7 @@ from chess_analytics.storage.repositories.queries import GameQueries
 from tests.fakes import FakeEngine
 
 from .factories import make_parsed_game, make_raw_game, store_game
+from .ownership import FakeProfiles, own
 
 pytestmark = pytest.mark.integration
 
@@ -41,10 +42,18 @@ ME = ParsedPlayer(Color.WHITE, "uuid-me", "Adarsxh1", 1500, "win", Outcome.WIN, 
 
 
 @pytest.fixture
-def anonymous(make_settings, session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
+def profiles() -> FakeProfiles:
+    return FakeProfiles()
+
+
+@pytest.fixture
+def anonymous(
+    make_settings, session_factory: sessionmaker[Session], profiles: FakeProfiles
+) -> Iterator[TestClient]:
     """A client that has not signed in."""
     app = create_app(make_settings())
     app.dependency_overrides[get_session_factory] = lambda: session_factory
+    app.dependency_overrides[get_profile_fetcher] = lambda: profiles
     with TestClient(app) as test_client:
         yield test_client
 
@@ -250,9 +259,10 @@ def test_analysis_of_an_unknown_game_is_404(client: TestClient) -> None:
     assert (response.status_code, response.json()["detail"]) == (404, "game 999999999 not found")
 
 
-def test_analyse_all_queue_progress_and_stop(client: TestClient, session_factory) -> None:
+def test_analyse_all_queue_progress_and_stop(client: TestClient, session_factory, profiles) -> None:
     games = [add_game(session_factory, minutes_ago=n) for n in (1, 2, 3)]
     analyse_game(games[0], engine=FakeEngine(), session_factory=session_factory)
+    own(client, profiles, "chesscom", "Adarsxh1")
     url = "/api/v1/players/adarsxh1/analysis"
 
     response = client.post(url)
@@ -585,7 +595,7 @@ def sign_up(app_client: TestClient, email: str) -> TestClient:
 
 
 @pytest.fixture
-def limited(make_settings, session_factory) -> Iterator[tuple[TestClient, TestClient]]:
+def limited(make_settings, session_factory, profiles) -> Iterator[tuple[TestClient, TestClient]]:
     """Two signed-in users of an app with small limits."""
     settings = make_settings(
         quota_syncs_per_day=2,
@@ -595,6 +605,7 @@ def limited(make_settings, session_factory) -> Iterator[tuple[TestClient, TestCl
     )
     app = create_app(settings)
     app.dependency_overrides[get_session_factory] = lambda: session_factory
+    app.dependency_overrides[get_profile_fetcher] = lambda: profiles
     with TestClient(app) as alice, TestClient(app) as bob:
         yield sign_up(alice, "alice@example.test"), sign_up(bob, "bob@example.test")
 
@@ -639,10 +650,11 @@ def test_game_analyses_are_limited_per_user_per_day(limited, session_factory) ->
     assert alice.post(f"/api/v1/games/{second}/analysis").status_code == 429
 
 
-def test_only_the_requester_can_stop_an_analyse_all(limited, session_factory) -> None:
+def test_only_the_requester_can_stop_an_analyse_all(limited, session_factory, profiles) -> None:
     alice, bob = limited
     for n in (1, 2, 3):
         add_game(session_factory, minutes_ago=n)
+    own(alice, profiles, "chesscom", "Adarsxh1")
     url = "/api/v1/players/adarsxh1/analysis"
     assert alice.post(url).status_code == 202
     assert alice.post("/api/v1/players/adarsxh1/analysis?platform=chesscom").status_code == 202

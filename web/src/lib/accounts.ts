@@ -29,3 +29,11 @@ export function ago(iso: string | null, now: number = Date.now()): string {
   if (days < 30) return `${days} day${days === 1 ? "" : "s"} ago`;
   return new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(Date.parse(iso));
 }
+
+/**
+ * The accounts the user proved are theirs (ADR-054). Saved profiles are someone's games to
+ * look at; only owned ones fill the dashboard, count as "you" and get "Analyse all".
+ */
+export function owned<T extends { verified?: boolean }>(players: T[]): T[] {
+  return players.filter((p) => p.verified);
+}

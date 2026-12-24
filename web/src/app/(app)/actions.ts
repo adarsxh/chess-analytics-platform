@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { checkUsername, isPlatform, PLATFORM_NAMES } from "@/lib/accounts";
+import { checkUsername, isPlatform, owned, PLATFORM_NAMES } from "@/lib/accounts";
 import { ApiError, apiFetch, type Schemas, Unauthorized } from "@/lib/api";
 import { sessionToken } from "@/lib/session";
 import { currentUser } from "@/lib/dal";
@@ -10,14 +10,14 @@ import { PLATFORMS, type PlatformChoice } from "@/lib/filters";
 
 export type SyncState = { message: string; ok: boolean } | undefined;
 
-/** Queue a sync of the linked account(s) on the chosen platform ("all": every one). */
+/** Queue a sync of your account(s) on the chosen platform ("all": every one you own). */
 export async function syncNow(platform: PlatformChoice, _: SyncState): Promise<SyncState> {
   const token = await sessionToken();
   if (!token) return { ok: false, message: "Sign in again to sync." };
   const me = await currentUser();
-  const accounts = me.players.filter((p) => platform === "all" || p.platform === platform);
+  const accounts = owned(me.players).filter((p) => platform === "all" || p.platform === platform);
   if (accounts.length === 0) {
-    return { ok: false, message: `No ${platform === "all" ? "" : `${PLATFORMS[platform]} `}account linked.` };
+    return { ok: false, message: `No verified ${platform === "all" ? "" : `${PLATFORMS[platform]} `}account.` };
   }
   try {
     await Promise.all(
@@ -72,8 +72,8 @@ export type AnalysisState =
   | { ok: false; message: string };
 
 /**
- * "Analyse all" (ADR-028) for the linked account on one platform: read the progress,
- * start analysing the rest, or stop. The account comes from the session, never the page.
+ * "Analyse all" (ADR-028) for your verified account on one platform (ADR-054): read the
+ * progress, start analysing the rest, or stop. The account comes from the session, never the page.
  */
 export async function analysis(platform: "chesscom" | "lichess", action: "read" | "start" | "stop"): Promise<AnalysisState> {
   if (!["chesscom", "lichess"].includes(platform) || !["read", "start", "stop"].includes(action)) {
@@ -82,8 +82,8 @@ export async function analysis(platform: "chesscom" | "lichess", action: "read" 
   const token = await sessionToken();
   if (!token) return { ok: false, message: "Sign in again." };
   const me = await currentUser();
-  const player = me.players.find((p) => p.platform === platform);
-  if (!player) return { ok: false, message: `No ${PLATFORMS[platform]} account linked.` };
+  const player = owned(me.players).find((p) => p.platform === platform);
+  if (!player) return { ok: false, message: `No verified ${PLATFORMS[platform]} account.` };
   const path = `/api/v1/players/${encodeURIComponent(player.username)}/analysis`;
   const query = { platform };
   try {
@@ -139,7 +139,10 @@ export async function linkAccount(_: AccountState, form: FormData): Promise<Acco
     return { ok: false, message: failure(error), username: typed };
   }
   revalidatePath("/", "layout"); // every page and the sidebar show the new account
-  return { ok: true, message: `Linked ${checked.username} on ${PLATFORM_NAMES[platform]}. Its games are syncing: a few minutes for a big account.` };
+  return {
+    ok: true,
+    message: `Saved ${checked.username} on ${PLATFORM_NAMES[platform]}. Its games are syncing. If it's yours, verify it above.`,
+  };
 }
 
 /** One of *your* linked accounts, or null: the browser can send anything. */
@@ -176,4 +179,52 @@ export async function syncAccount(platform: string, username: string): Promise<A
     return { ok: false, message: failure(error) };
   }
   return { ok: true, message: "Sync started: new games appear in a minute or two." };
+}
+
+// --------------------------------------------------- verify it's yours (ADR-054) ---
+
+export type ClaimState =
+  | { ok: boolean; message?: string; claim?: Schemas["ClaimResponse"] }
+  | undefined;
+
+/** Start (or continue) verifying one of your saved accounts: returns its one-time code. */
+export async function startClaim(platform: string, username: string): Promise<ClaimState> {
+  const token = await sessionToken();
+  if (!token) return { ok: false, message: "Sign in again." };
+  const player = await linked(platform, username);
+  if (!player) return { ok: false, message: "That account isn't saved." };
+  try {
+    const claim = await apiFetch<Schemas["ClaimResponse"]>("/api/v1/me/claims", {
+      method: "POST",
+      token,
+      body: { platform: player.platform, username: player.username },
+    });
+    return { ok: true, claim };
+  } catch (error) {
+    return { ok: false, message: failure(error) };
+  }
+}
+
+/** Look for the code in the profile now. */
+export async function checkClaim(claimId: number): Promise<ClaimState> {
+  if (!Number.isSafeInteger(claimId) || claimId < 1) return { ok: false, message: "Unknown verification." };
+  const token = await sessionToken();
+  if (!token) return { ok: false, message: "Sign in again." };
+  try {
+    const claim = await apiFetch<Schemas["ClaimResponse"]>(`/api/v1/me/claims/${claimId}/check`, { method: "POST", token });
+    if (claim.status === "verified") {
+      revalidatePath("/", "layout"); // the dashboard now shows this account
+      return { ok: true, claim, message: "Verified: it's yours. You can remove the code from your profile now." };
+    }
+    return {
+      ok: false,
+      claim,
+      message:
+        claim.platform === "chesscom"
+          ? "The code isn't in the profile yet. Chess.com can take a while to show profile changes: try again in a few minutes."
+          : "The code isn't in the profile yet. Check that you saved it, then try again.",
+    };
+  } catch (error) {
+    return { ok: false, message: failure(error) };
+  }
 }
