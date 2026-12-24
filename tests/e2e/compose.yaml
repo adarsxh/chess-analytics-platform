@@ -10,7 +10,8 @@
 #
 # Isolated from the development stack, so both can run at once and `down -v` can never
 # delete development data: its own project name (hence its own containers, network and
-# database volume), no host port for its database, the API on 18000, the web app on 13000, Mailpit on 18025.
+# database volume), no host port for its database, the API on 18000, the web app on 13000, Mailpit on 18025,
+# the stubs on 18081 (Chess.com) and 18082 (Lichess).
 
 name: chess-analytics-e2e
 
@@ -21,6 +22,10 @@ services:
   api:
     ports: !override
       - "127.0.0.1:18000:8000"
+    environment:
+      # The API reads public profiles to verify ownership (ADR-054): the stubs, never the real sites.
+      CHESS_CHESSCOM_BASE_URL: http://chesscom-stub:8080/pub
+      CHESS_LICHESS_BASE_URL: http://lichess-stub:8080
 
   web:
     ports: !override
@@ -33,6 +38,8 @@ services:
   chesscom-stub:
     image: python:3.13-slim
     command: ["python", "/stub/stub_chesscom.py"]
+    ports:
+      - "127.0.0.1:18081:8080"  # the tests edit profiles here (PUT /_e2e/profile/...)
     volumes:
       - ./tests/e2e:/stub:ro
     healthcheck:
@@ -44,6 +51,8 @@ services:
   lichess-stub:
     image: python:3.13-slim
     command: ["python", "/stub/stub_lichess.py"]
+    ports:
+      - "127.0.0.1:18082:8080"
     volumes:
       - ./tests/e2e:/stub:ro
     healthcheck:

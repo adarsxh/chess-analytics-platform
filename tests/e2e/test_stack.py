@@ -19,6 +19,10 @@ API = os.environ.get("CHESS_E2E_API_URL", "http://127.0.0.1:18000")  # tests/e2e
 WEB = os.environ.get("CHESS_E2E_WEB_URL", "http://127.0.0.1:13000")
 PLAYER = "e2e_player"  # served by tests/e2e/stub_chesscom.py
 LICHESS_PLAYER = "e2e_lichess"  # served by tests/e2e/stub_lichess.py
+STUBS = {  # tests/e2e/compose.yaml: where a test edits a profile, as its owner would
+    "chesscom": os.environ.get("CHESS_E2E_CHESSCOM_STUB_URL", "http://127.0.0.1:18081"),
+    "lichess": os.environ.get("CHESS_E2E_LICHESS_STUB_URL", "http://127.0.0.1:18082"),
+}
 JOB_TIMEOUT_SECONDS = 60
 
 
@@ -51,6 +55,23 @@ def wait_for_job(api: httpx2.Client, job_id: int) -> dict:
             return job
         assert time.monotonic() < deadline, f"job still {job['status']} after timeout: {job}"
         time.sleep(0.5)
+
+
+def own(api: httpx2.Client, platform: str, username: str) -> None:
+    """Verify the e2e user owns an account (ADR-054): code → stub profile → check."""
+    claim = api.post("/api/v1/me/claims", json={"platform": platform, "username": username})
+    assert claim.status_code == 201, claim.text
+    if claim.json()["status"] == "verified":
+        return  # an earlier run on this stack
+    field = {"location": claim.json()["code"]}
+    edit = httpx2.put(
+        f"{STUBS[platform]}/_e2e/profile/{username.lower()}",
+        json=field if platform == "chesscom" else {"profile": field},
+        timeout=10,
+    )
+    assert edit.status_code == 204, edit.text
+    checked = api.post(f"/api/v1/me/claims/{claim.json()['claim_id']}/check")
+    assert checked.json()["status"] == "verified", checked.text
 
 
 def request_sync(api: httpx2.Client, username: str, platform: str = "chesscom") -> int:
@@ -102,6 +123,7 @@ def test_synced_games_are_analysed_with_stockfish(api: httpx2.Client) -> None:
 
 def test_analyse_all_through_the_worker(api: httpx2.Client) -> None:
     # Both games are analysed above, so the worker's expansion finds nothing left to queue.
+    own(api, "chesscom", PLAYER)
     response = api.post(f"/api/v1/players/{PLAYER}/analysis")
     assert response.status_code == 202, response.text
     job = wait_for_job(api, response.json()["job_id"])
@@ -192,7 +214,8 @@ def test_linking_an_account_queues_its_sync(api: httpx2.Client) -> None:
 
 
 def test_combined_stats_cover_both_platforms(api: httpx2.Client) -> None:
-    api.post("/api/v1/me/players", json={"platform": "chesscom", "username": PLAYER})
+    own(api, "chesscom", PLAYER)
+    own(api, "lichess", LICHESS_PLAYER)
     total = api.get("/api/v1/me/stats/overview").json()["total"]
     assert total["games"] == 3  # 2 on Chess.com + 1 on Lichess
     history = api.get("/api/v1/me/stats/rating-history").json()

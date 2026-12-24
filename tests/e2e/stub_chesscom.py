@@ -7,6 +7,7 @@ real API where our code depends on it:
   404 (opponent_two has none: like a closed account)
 - GET /pub/player/{username}/games/archives → list of archive URLs
 - GET /pub/player/{username}/games/YYYY/MM  → games, with an ETag; 304 on If-None-Match
+- PUT /_e2e/profile/{username}              → test-only: edit a profile (verification codes)
 
     python stub_chesscom.py   # listens on 0.0.0.0:8080
 """
@@ -21,6 +22,17 @@ FIXTURE = json.loads((Path(__file__).parent / "chesscom_fixture.json").read_text
 PLAYER = FIXTURE["profile"]["username"]
 OPPONENTS = FIXTURE["opponent_profiles"]
 ARCHIVE = re.compile(rf"^/pub/player/{PLAYER}/games/(\d{{4}}/\d{{2}})$")
+PROFILES = {PLAYER: FIXTURE["profile"], **OPPONENTS}
+SEND_EXTRA: tuple = ()
+
+
+def merge(target: dict, changes: dict) -> None:
+    """Apply a test's profile edit (nested dicts merge, so other fields stay)."""
+    for key, value in changes.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            merge(target[key], value)
+        else:
+            target[key] = value
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -42,6 +54,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(304, b"", etag=etag)
             return self._send(200, body, etag=etag)
         return self._json(404, {"code": 0, "message": "User not found"})
+
+    def do_PUT(self) -> None:
+        """Test-only: edit a stub profile, as a user would on the site (ADR-054 verification)."""
+        username = self.path.lower().removeprefix("/_e2e/profile/")
+        profile = PROFILES.get(username)
+        if not self.path.lower().startswith("/_e2e/profile/") or profile is None:
+            return self._send(404, b"{}", *SEND_EXTRA)
+        changes = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        merge(profile, changes)
+        return self._send(204, b"", *SEND_EXTRA)
 
     def _json(self, status: int, data: object) -> None:
         self._send(status, json.dumps(data).encode())
