@@ -165,18 +165,32 @@ def me(user: CurrentUserDep, session: SessionDep) -> MeResponse:
     "/players",
     status_code=status.HTTP_201_CREATED,
     response_model=LinkPlayerResponse,
-    summary="Link a chess account",
+    summary="Link a chess account (409 past the per-user maximum)",
 )
 def link_player(
     body: LinkPlayerRequest,
     user: CurrentUserDep,
     session: SessionDep,
     session_factory: SessionFactoryDep,
+    settings: SettingsDep,
 ) -> LinkPlayerResponse:
-    player = accounts.link_player(session, user, platform=body.platform, username=body.username)
+    """At most `CHESS_MAX_LINKED_PLAYERS` per user (409 past it, ADR-052): each one is
+    synced every day."""
+    try:
+        player = accounts.link_player(
+            session,
+            user,
+            platform=body.platform,
+            username=body.username,
+            max_players=settings.max_linked_players,
+        )
+    except accounts.TooManyPlayersError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     linked = _linked(player)  # read before commit: committing expires the loaded player
     session.commit()
-    job_id, _ = request_sync(session_factory, platform=linked.platform, username=linked.username)
+    job_id, _ = request_sync(
+        session_factory, platform=linked.platform, username=linked.username, requested_by=user.id
+    )
     return LinkPlayerResponse(player=linked, sync_job_id=job_id)
 
 

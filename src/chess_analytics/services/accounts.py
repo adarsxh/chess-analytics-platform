@@ -220,13 +220,30 @@ def authenticate(session: Session, token: str) -> User | None:
     return UserRepository(session).user_for_token(token_hash(token), now=datetime.now(UTC))
 
 
-def link_player(session: Session, user: User, *, platform: str, username: str) -> Player:
+class TooManyPlayersError(AccountError):
+    pass
+
+
+def link_player(
+    session: Session, user: User, *, platform: str, username: str, max_players: int | None = None
+) -> Player:
     """Link a chess account. Unverified (ADR-039); an account never synced yet becomes a
-    placeholder player until its first sync."""
+    placeholder player until its first sync. With `max_players`, a user who already has
+    that many linked can't add another (linking one already linked is fine)."""
+    users = UserRepository(session)
     player = PlayerRepository(session).resolve_from_profile(
         platform=platform, username=username.strip(), platform_player_id=None
     )
-    UserRepository(session).link(user, player)
+    linked = users.linked_players(user)
+    if (
+        max_players is not None
+        and len(linked) >= max_players
+        and all(p.id != player.id for p in linked)
+    ):
+        raise TooManyPlayersError(
+            f"you can link at most {max_players} accounts: remove one to add another"
+        )
+    users.link(user, player)
     return player
 
 

@@ -150,11 +150,11 @@ versioned under `/api/v1`; `/health` and `/health/ready` are not.
 | POST | `/api/v1/auth/login` | Sign in → token (30 days); `429` + `Retry-After` after 5 wrong passwords for an email in 15 min (ADR-049) |
 | POST | `/api/v1/auth/logout` | End this session |
 | GET | `/api/v1/me` | The signed-in user and their linked chess accounts |
-| POST | `/api/v1/me/players` | Link a chess account (`platform`, `username`) and queue its first sync |
+| POST | `/api/v1/me/players` | Link a chess account (`platform`, `username`) and queue its first sync; `409` past `CHESS_MAX_LINKED_PLAYERS` (20) |
 | DELETE | `/api/v1/me/players/{platform}/{username}` | Unlink an account (its games stay) |
 | GET | `/api/v1/me/stats/{view}` | Any stats view below, over all your linked accounts together (ADR-040) |
-| POST | `/api/v1/players/{username}/sync` | Queue a sync → `202` + job (duplicates return the same job) |
-| GET | `/api/v1/jobs/{job_id}` | Job status: queued / running / succeeded / failed / cancelled |
+| POST | `/api/v1/players/{username}/sync` | Queue a sync → `202` + job (duplicates return the same job); `429` + `Retry-After` past 30 a day (ADR-052) |
+| GET | `/api/v1/jobs/{job_id}` | Status of a job *you* started (others' are `404`): queued / running / succeeded / failed / cancelled |
 | GET | `/api/v1/players/{username}` | Profile and win/loss/draw record |
 | GET | `/api/v1/players/{username}/games` | Games, newest first: `limit`, `offset`, `time_class`, `outcome`, `rated` |
 | GET | `/api/v1/games/{game_id}` | One game with both sides and moves (`include_moves=false` to skip) |
@@ -169,12 +169,12 @@ versioned under `/api/v1`; `/health` and `/health/ready` are not.
 | GET | `/api/v1/players/{username}/stats/explorer` | Opening explorer: the moves played after a line (`color=white&moves=e2e4,e7e5`), how often and your score after each |
 | GET | `/api/v1/players/{username}/stats/moves` | The moves behind one chart segment (e.g. `dimension=think_time&bucket=30s_plus&label=blunder`), newest first, with the engine's best move |
 | GET | `/api/v1/players/{username}/stats/time` | Share of each move label by clock left and by think time, results of games that reached time trouble |
-| POST | `/api/v1/games/{game_id}/analysis` | Queue a Stockfish analysis → `202` + job (duplicates return the same job) |
+| POST | `/api/v1/games/{game_id}/analysis` | Queue a Stockfish analysis → `202` + job (duplicates return the same job); `429` past 100 a day |
 | GET | `/api/v1/games/{game_id}/analysis` | Evaluation of every position and a label for every move (`404` until analysed) |
 | GET | `/api/v1/games/{game_id}/moves/{ply}/explanation` | Why a move is a blunder, mistake or Great move: the tactic, what it costs, what to play instead |
-| POST | `/api/v1/players/{username}/analysis` | "Analyse all": queue every game not yet analysed, behind other work → `202` + job |
+| POST | `/api/v1/players/{username}/analysis` | "Analyse all": queue the newest 2,000 games not yet analysed, behind other work → `202` + job; `429` past 3 a day |
 | GET | `/api/v1/players/{username}/analysis` | Analysis progress: total, analysed, queued and running games |
-| DELETE | `/api/v1/players/{username}/analysis` | Stop "Analyse all": withdraw its queued games (running ones finish) |
+| DELETE | `/api/v1/players/{username}/analysis` | Stop *your* "Analyse all": withdraw its queued games (running ones finish) |
 
 All `stats` endpoints accept `time_class`, `since` and `until` (dates, inclusive, UTC).
 Accuracy is this project's own (ADR-026), so it differs from Chess.com's.

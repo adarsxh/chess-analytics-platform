@@ -269,8 +269,9 @@ def test_analyse_all_queue_progress_and_stop(client: TestClient, session_factory
         "total_games": 3, "analysed_games": 1, "queued": 0, "running": 0, "expanding": True,
     }  # fmt: skip
 
+    me = client.get("/api/v1/me").json()["user_id"]
     queue_all_for_analysis(platform="chesscom", username="adarsxh1", engine=FakeEngine(),
-                           session_factory=session_factory)  # what the worker does  # fmt: skip
+                           session_factory=session_factory, requested_by=me)  # fmt: skip
     assert client.get(url).json()["queued"] == 2
 
     stopped = client.delete(url)
@@ -569,3 +570,110 @@ def test_business_endpoints_are_versioned_health_is_not(client: TestClient) -> N
     paths = client.get("/openapi.json").json()["paths"]
     assert "/health" in paths
     assert all(p.startswith("/api/v1/") for p in paths if not p.startswith("/health"))
+
+
+# ------------------------------------------------- per-user limits (ADR-052) ---
+
+
+def sign_up(app_client: TestClient, email: str) -> TestClient:
+    response = app_client.post(
+        "/api/v1/auth/register", json={"email": email, "password": "a long password"}
+    )
+    assert response.status_code == 201, response.text
+    app_client.headers["Authorization"] = f"Bearer {response.json()['token']}"
+    return app_client
+
+
+@pytest.fixture
+def limited(make_settings, session_factory) -> Iterator[tuple[TestClient, TestClient]]:
+    """Two signed-in users of an app with small limits."""
+    settings = make_settings(
+        quota_syncs_per_day=2,
+        quota_game_analyses_per_day=1,
+        quota_analyse_all_per_day=1,
+        max_linked_players=1,
+    )
+    app = create_app(settings)
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
+    with TestClient(app) as alice, TestClient(app) as bob:
+        yield sign_up(alice, "alice@example.test"), sign_up(bob, "bob@example.test")
+
+
+def sync(user: TestClient, username: str):
+    return user.post(f"/api/v1/players/{username}/sync")
+
+
+def test_a_job_is_visible_only_to_the_user_who_started_it(limited) -> None:
+    alice, bob = limited
+    job_id = sync(alice, "someone").json()["job_id"]
+
+    again = sync(bob, "SOMEONE").json()  # joins Alice's queued sync
+
+    assert (again["job_id"], again["created"]) == (job_id, False)
+    assert "requested_by" not in again["payload"]
+    assert alice.get(f"/api/v1/jobs/{job_id}").status_code == 200
+    assert bob.get(f"/api/v1/jobs/{job_id}").status_code == 404
+
+
+def test_syncs_are_limited_per_user_per_day(limited) -> None:
+    alice, bob = limited
+    assert sync(alice, "first").status_code == 202
+    assert sync(alice, "second").status_code == 202
+    assert sync(alice, "first").status_code == 202  # already queued: costs nothing
+
+    refused = sync(alice, "third")
+
+    assert refused.status_code == 429
+    assert refused.json()["detail"].startswith("daily limit reached: 2 syncs per 24 hours")
+    assert 0 < int(refused.headers["retry-after"]) <= 24 * 3600 + 1
+    assert sync(bob, "third").status_code == 202  # Bob has his own limit
+
+
+def test_game_analyses_are_limited_per_user_per_day(limited, session_factory) -> None:
+    alice, _ = limited
+    first, second = (
+        add_game(session_factory, minutes_ago=1),
+        add_game(session_factory, minutes_ago=2),
+    )
+    assert alice.post(f"/api/v1/games/{first}/analysis").status_code == 202
+    assert alice.post(f"/api/v1/games/{second}/analysis").status_code == 429
+
+
+def test_only_the_requester_can_stop_an_analyse_all(limited, session_factory) -> None:
+    alice, bob = limited
+    for n in (1, 2, 3):
+        add_game(session_factory, minutes_ago=n)
+    url = "/api/v1/players/adarsxh1/analysis"
+    assert alice.post(url).status_code == 202
+    assert alice.post("/api/v1/players/adarsxh1/analysis?platform=chesscom").status_code == 202
+    me = alice.get("/api/v1/me").json()["user_id"]
+    queue_all_for_analysis(platform="chesscom", username="adarsxh1", engine=FakeEngine(),
+                           session_factory=session_factory, requested_by=me)  # fmt: skip
+
+    assert bob.delete(url).json() == {"cancelled": 0}
+    assert bob.get(url).json()["queued"] == 3
+    assert alice.delete(url).json() == {"cancelled": 3}
+
+
+def test_analyse_all_queues_at_most_max_games(session_factory) -> None:
+    for n in (1, 2, 3):
+        add_game(session_factory, minutes_ago=n)
+    queued = queue_all_for_analysis(platform="chesscom", username="adarsxh1", engine=FakeEngine(),
+                                    session_factory=session_factory, max_games=2)  # fmt: skip
+    assert queued is not None and len(queued) == 2
+
+
+def test_linked_accounts_are_limited_per_user(limited) -> None:
+    alice, _ = limited
+    link = {"platform": "chesscom", "username": "first"}
+    assert alice.post("/api/v1/me/players", json=link).status_code == 201
+    assert alice.post("/api/v1/me/players", json=link).status_code == 201  # same one: fine
+    refused = alice.post("/api/v1/me/players", json={"platform": "lichess", "username": "other"})
+    assert refused.status_code == 409
+
+
+def test_production_hides_the_api_docs(make_settings, session_factory) -> None:
+    app = create_app(make_settings(env="production"))
+    with TestClient(app) as anonymous:
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert anonymous.get(path).status_code == 404

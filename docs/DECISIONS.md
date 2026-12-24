@@ -1768,3 +1768,43 @@ local development and CI must not send real email (or call outside services).
 - (−) Whoever controls your inbox controls your account (as on most sites).
 - (−) Deployment needs a sending domain set up with the provider (SPF/DKIM) or emails land
   in spam.
+
+## ADR-052: Jobs belong to who started them; per-user daily limits
+
+- **Status:** Accepted · **Date:** 2026-12-24
+
+### Context
+The launch audit (2026-12-24) found that any signed-in user could queue unlimited syncs
+and engine analyses of any username (an "Analyse all" of a large account is days of CPU),
+cancel another user's "Analyse all", and read any job by its sequential id, which shows
+what other users look up. Accounts are free to create, so this had no bound.
+
+### Decision
+- `ops.jobs.requested_by_user_id` records who started a job (NULL = the system's own work:
+  daily sync, auto-analysis, enrichment). The game analyses an "Analyse all" queues belong
+  to its requester too (carried in its payload).
+- `GET /jobs/{id}` answers only the requester (anyone else: `404`). Stopping an "Analyse
+  all" cancels only the caller's queued analyses. Responses never show who started a job.
+- Limits per user over a rolling 24 hours, counting jobs the user **created**: 30 syncs,
+  100 single-game analyses, 3 "Analyse all". A request that joins work already queued
+  creates nothing and costs nothing. The limit is checked after the insert, in the same
+  transaction, and a refusal rolls it back: `429` with `Retry-After`.
+- "Analyse all" queues at most the newest 2,000 games not yet analysed per request.
+- At most 20 linked accounts per user (`409`): each is synced every day.
+- In production (`CHESS_ENV=production`) the API serves no `/docs`, `/redoc` or schema.
+- All limits are settings (`CHESS_QUOTA_*`, `CHESS_ANALYSE_ALL_MAX_GAMES`,
+  `CHESS_MAX_LINKED_PLAYERS`).
+
+### Alternatives
+- **Limits per IP at a proxy only:** needed at deployment too, but one account can use many
+  IPs, and costs here are per action, so limits belong to the account.
+- **Counting from a separate usage table:** the jobs table already records each request.
+- **Hiding a deduplicated job from the second requester:** they asked for that work, so
+  they get its id and status in the response; only follow-up reads are owner-only.
+
+### Consequences
+- (+) Bounded cost per account; one user can't stop or watch another's work.
+- (−) A user who joined someone else's queued sync can't poll it by id (the web app
+  doesn't poll jobs).
+- (−) Jobs queued before this change have no requester: nobody can stop those bulk
+  analyses (they run to the end).

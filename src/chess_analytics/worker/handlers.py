@@ -121,17 +121,22 @@ def handle_analyse_game(
 
 
 def handle_analyse_player(
-    payload: Mapping[str, Any], *, session_factory: sessionmaker[Session], engines: EngineHolder
+    payload: Mapping[str, Any],
+    *,
+    session_factory: sessionmaker[Session],
+    engines: EngineHolder,
+    max_games: int | None = None,
 ) -> None:
     """ "Analyse all": queue a bulk analysis of every game this worker's engine config
     hasn't analysed. Needs the engine only for its identity (version and settings)."""
     platform, username = payload.get("platform"), payload.get("username")
-    if not platform or not username:
+    requested_by = payload.get("requested_by")
+    if not platform or not username or not (requested_by is None or type(requested_by) is int):
         raise PermanentJobError(f"invalid analyse_player payload: {dict(payload)}")
     try:
         queued = queue_all_for_analysis(
             platform=platform, username=username, engine=engines.get(),
-            session_factory=session_factory,
+            session_factory=session_factory, max_games=max_games, requested_by=requested_by,
         )  # fmt: skip
     except EngineError as exc:
         engines.discard()
@@ -241,7 +246,10 @@ def build_handlers(
             payload, session_factory=session_factory, engines=engines
         ),
         ANALYSE_PLAYER_JOB_TYPE: lambda payload: handle_analyse_player(
-            payload, session_factory=session_factory, engines=engines
+            payload,
+            session_factory=session_factory,
+            engines=engines,
+            max_games=settings.analyse_all_max_games,
         ),
         ENRICH_JOB_TYPE: lambda payload: handle_enrich_players(
             payload, session_factory=session_factory, source_factory=source_factory

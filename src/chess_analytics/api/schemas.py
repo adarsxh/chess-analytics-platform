@@ -43,7 +43,8 @@ class JobResponse(BaseModel):
             job_id=job.id,
             job_type=job.job_type,
             status=job.status,
-            payload=job.payload,
+            # Who asked is private (ADR-052): a repeat request may return another user's job.
+            payload={k: v for k, v in job.payload.items() if k != "requested_by"},
             attempts=job.attempts,
             max_attempts=job.max_attempts,
             last_error=job.last_error,
