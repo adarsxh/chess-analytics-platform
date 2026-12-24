@@ -221,7 +221,7 @@ export async function checkClaim(claimId: number): Promise<ClaimState> {
       claim,
       message:
         claim.platform === "chesscom"
-          ? "The code isn't in the profile yet. Chess.com can take a while to show profile changes: try again in a few minutes."
+          ? "The code isn't in the profile yet. Put it in Location and save. Chess.com's public data can lag up to a day behind your edits, so try again in a few hours."
           : "The code isn't in the profile yet. Check that you saved it, then try again.",
     };
   } catch (error) {
