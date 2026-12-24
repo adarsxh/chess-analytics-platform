@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from chess_analytics.services.accounts import link_player
 from chess_analytics.services.schedule import run_daily_sync
-from chess_analytics.services.sync import request_sync
+from chess_analytics.services.sync import record_source_status, request_sync
 from chess_analytics.storage.models.app import User
 from chess_analytics.storage.models.ops import Job, ScheduleRun
 from chess_analytics.storage.repositories.jobs import PRIORITY_BACKGROUND
@@ -75,3 +75,13 @@ def test_no_linked_accounts_still_counts_as_run(session_factory) -> None:
         session.add(User(email="lonely@example.test", password_hash="x"))
     assert run_daily_sync(session_factory, hour_utc=6, now=MORNING) == 0
     assert run_daily_sync(session_factory, hour_utc=6, now=MORNING) is None
+
+
+def test_unknown_and_closed_accounts_are_skipped(session_factory) -> None:
+    linked_user(session_factory, "a@example.test",
+                ("chesscom", "Alive"), ("chesscom", "Ghost"), ("chesscom", "Closed"))  # fmt: skip
+    record_source_status(session_factory, platform="chesscom", username="ghost", status="not_found")
+    record_source_status(session_factory, platform="chesscom", username="closed", status="closed")
+
+    assert run_daily_sync(session_factory, hour_utc=6, now=MORNING) == 1
+    assert syncs(session_factory) == [("chesscom", "Alive", PRIORITY_BACKGROUND)]

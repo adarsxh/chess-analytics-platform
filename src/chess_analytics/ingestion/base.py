@@ -90,6 +90,10 @@ class PlayerNotFoundError(SourceError):
     """The platform has no player with this username. Retrying will not help."""
 
 
+class PlayerClosedError(PlayerNotFoundError):
+    """The platform says the account is gone for good (HTTP 410): never ask again."""
+
+
 class SourceUnavailableError(SourceError):
     """The platform failed or rate-limited us even after retries. Retrying later may help."""
 

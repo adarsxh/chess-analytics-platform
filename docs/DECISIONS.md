@@ -1808,3 +1808,40 @@ what other users look up. Accounts are free to create, so this had no bound.
   doesn't poll jobs).
 - (−) Jobs queued before this change have no requester: nobody can stop those bulk
   analyses (they run to the end).
+
+## ADR-053: One platform API job at a time; follow 301, respect 410
+
+- **Status:** Accepted · **Date:** 2026-12-24
+
+### Context
+Chess.com's Published-Data API guidance (checked 2026-12-24) says requests made one at a
+time are unlimited, parallel ones may get `429`, abnormal activity can get an application
+blocked entirely, `301` means the URL moved, and `410` means no data will ever be at that
+URL. Lichess also asks for one request at a time. Each sync was already serial, but with
+`CHESS_WORKERS > 1` two workers could run two Chess.com syncs at once. A `301` became an
+error, and a closed account was re-synced every day.
+
+### Decision
+- **At most one platform API job per platform** (`sync_player`, `enrich_players`; payload
+  `platform`) runs at a time, however many workers there are. The claim query skips such a
+  job while another for its platform holds a live lease. The check runs under a
+  transaction-level advisory lock taken with `pg_try_advisory_xact_lock`: a worker that
+  can't get it at once claims other work this time, so workers still never wait for each
+  other. Engine work runs in parallel as before.
+- **Chess.com client:** follows up to 3 redirects, only within the configured API host
+  (a redirect elsewhere is an error); `410` on a profile or archive list raises
+  `PlayerClosedError` (never retried); `410` on one month's archive is stored as empty.
+- **`core.players.source_status`** (`active` / `not_found` / `closed`) records the answer at
+  each sync. The daily sync leaves out accounts that aren't `active`; a sync someone asks
+  for checks again, and success sets `active`.
+
+### Alternatives
+- **A rate limiter shared through Redis:** a new service for a rule the job queue can
+  enforce on its own.
+- **One sync worker:** wastes workers on engine work and still serialises Lichess behind
+  Chess.com.
+
+### Consequences
+- (+) We stay within Chess.com's "serial is unlimited" rule at any worker count; closed
+  accounts stop costing requests.
+- (−) Syncs on one platform queue behind each other: a large first sync delays the next one.

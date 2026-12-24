@@ -13,6 +13,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 from chess_analytics.storage.schema import OPS, Base, IdMixin, TimestampsMixin, one_of
 
 JOB_TYPES = ("sync_player", "analyse_game", "analyse_player", "enrich_players")
+# Jobs that call a platform's API (ADR-053). Chess.com allows unlimited requests made one at
+# a time but may refuse parallel ones, and Lichess asks for one at a time: so at most one
+# of these runs per platform (payload "platform"), however many workers there are.
+SOURCE_JOB_TYPES = ("sync_player", "enrich_players")
 # cancelled: a queued job someone withdrew before it ran (e.g. "Stop" on a bulk analysis).
 JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
 ACTIVE_JOB_STATUSES = ("queued", "running")
