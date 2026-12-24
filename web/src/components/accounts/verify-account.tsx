@@ -4,6 +4,7 @@ import { BadgeCheck, Check, Copy, ShieldQuestion } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 
 import { checkClaim, type ClaimState, startClaim } from "@/app/(app)/actions";
+import { HowToVerify } from "@/components/accounts/how-to-verify";
 import { Button } from "@/components/ui/button";
 import type { Schemas } from "@/lib/api";
 
@@ -55,9 +56,12 @@ export function VerifyAccount({ platform, username, pending }: { platform: "ches
   if (!claim?.code) {
     return (
       <div className="flex flex-col gap-1">
-        <Button variant="outline" size="sm" className="self-start" disabled={busy} onClick={() => run(() => startClaim(platform, username))}>
-          <ShieldQuestion aria-hidden="true" /> {busy ? "One moment…" : "Verify it's mine"}
-        </Button>
+        <div className="flex flex-wrap items-center gap-1">
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => startClaim(platform, username))}>
+            <ShieldQuestion aria-hidden="true" /> {busy ? "One moment…" : "Verify it's mine"}
+          </Button>
+          <HowToVerify platform={platform} />
+        </div>
         {state?.message && (
           <p role="status" className="text-xs text-destructive">
             {state.message}
@@ -80,7 +84,10 @@ export function VerifyAccount({ platform, username, pending }: { platform: "ches
 
   return (
     <div className="flex max-w-xl flex-col gap-3 rounded-lg border bg-muted/30 p-4 text-sm">
-      <p className="font-medium">Verify that {username} is yours</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-medium">Verify that {username} is yours</p>
+        <HowToVerify platform={platform} />
+      </div>
       <ol className="flex list-decimal flex-col gap-2 pl-5 text-muted-foreground">
         <li>
           Copy this code:{" "}

@@ -1887,3 +1887,8 @@ profiles, **saving** them (bookmarks, no ownership) and **owning** one (proven).
 - (+) "Mine" means proven; saving friends is safe and doesn't pollute your stats.
 - (−) One extra step for every owner; Chess.com profile caching can delay it.
 - (−) After this change, the dashboard is empty until the owner verifies.
+
+**Amendment (2026-12-24):** jobs the system queued (`requested_by_user_id` NULL: the analysis
+a sync queues, the daily sync) are readable by any signed-in user. Asking for work that is
+already queued returns that job, so the asker must be able to follow it; such jobs hold only
+public game data. Jobs another user started stay hidden (404). Applies to ADR-052.

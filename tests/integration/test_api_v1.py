@@ -26,9 +26,10 @@ from chess_analytics.domain.game import (
     TimeClass,
 )
 from chess_analytics.engine.base import EngineError
-from chess_analytics.services.analyse import analyse_game, queue_all_for_analysis
+from chess_analytics.services.analyse import _analyse_key, analyse_game, queue_all_for_analysis
 from chess_analytics.storage.models.core import Game
 from chess_analytics.storage.repositories.core import CoreRepository
+from chess_analytics.storage.repositories.jobs import JobRepository
 from chess_analytics.storage.repositories.players import PlayerRepository
 from chess_analytics.storage.repositories.queries import GameQueries
 from tests.fakes import FakeEngine
@@ -624,6 +625,23 @@ def test_a_job_is_visible_only_to_the_user_who_started_it(limited) -> None:
     assert "requested_by" not in again["payload"]
     assert alice.get(f"/api/v1/jobs/{job_id}").status_code == 200
     assert bob.get(f"/api/v1/jobs/{job_id}").status_code == 404
+
+
+def test_asking_for_queued_system_work_hands_you_that_job(limited, session_factory) -> None:
+    """The analysis a sync queued has no requester; asking for it returns that job, and you
+    must be able to follow it (an e2e race found this)."""
+    alice, _ = limited
+    game_id = add_game(session_factory, minutes_ago=1)
+    with session_factory.begin() as session:
+        job, _ = JobRepository(session).enqueue(
+            "analyse_game", {"game_id": game_id}, dedup_key=_analyse_key(game_id)
+        )
+        system_job = job.id
+
+    response = alice.post(f"/api/v1/games/{game_id}/analysis")
+
+    assert (response.json()["job_id"], response.json()["created"]) == (system_job, False)
+    assert alice.get(f"/api/v1/jobs/{system_job}").status_code == 200
 
 
 def test_syncs_are_limited_per_user_per_day(limited) -> None:
