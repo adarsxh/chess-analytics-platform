@@ -759,8 +759,10 @@ export interface paths {
         };
         /**
          * Status of a job you started
-         * @description Only the user who started a job sees it (ADR-052); for anyone else it doesn't exist,
-         *     so job ids can't be used to find out what others look up.
+         * @description A job you started, or one the system queued (ADR-052). Others' jobs don't exist for
+         *     you, so job ids can't be used to find out what others look up. System jobs (the analysis
+         *     a sync queues, the daily sync) hold only public game data, and asking for work that is
+         *     already queued hands you that job: you must be able to follow it.
          */
         get: operations["get_job_api_v1_jobs__job_id__get"];
         put?: never;
